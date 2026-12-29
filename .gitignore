@@ -1,0 +1,7 @@
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+results/raw_quick/
+results/tuning_quick.json
+paper/*.docx

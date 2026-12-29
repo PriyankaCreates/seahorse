@@ -1,0 +1,253 @@
+# Seahorse
+
+*Hippocampus-inspired continual learning that forgets bad memories. (Hippocampus is Greek for seahorse, after the shape of the brain region.)*
+
+![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+
+**A neural network with a hippocampus. A small episodic memory sits beside the network, gives every stored experience a memory strength that grows when the network recalls it and shrinks when it fails, and uses that strength to decide what to forget. I tested it against strong continual-learning baselines on five benchmarks, with ablations of every mechanism.**
+
+![On a clean stream the hippocampal memory matches DER++. When 30% of training labels are wrong it keeps accuracy at 90%, 12 points above DER++, because it forgets the memories the network can never recall and keeps the mislabelled share of its memory near 9% instead of 30%.](figures/headline.png)
+
+## Headline findings
+
+1. **Selective forgetting is what pays off, and it pays off most on a messy stream.** When 30% of training labels are wrong, the hippocampal memory added to DER++ reaches **89.6%** final accuracy on split MNIST against **77.3%** for DER++ (+12.3 points, p = 0.002 over 5 paired seeds) and 70.8% for experience replay (ER). That is level with joint i.i.d. training on the same noisy data (90.0%). The plain hippocampal replay version beats ER by 14.1 points. The reason is visible in the memory itself: ER's memory is 28% mislabelled, a copy of the stream; the hippocampal memory is 9%.
+2. **On clean streams it ties the strongest baseline, it does not beat it.** Hippocampal DER++ vs DER++: split MNIST 90.9 vs 90.5, split Fashion-MNIST 79.5 vs 79.1, sequential MNIST on an LSTM 90.9 vs 89.6 (none significant), permuted MNIST 89.3 vs 89.1 (+0.3, p = 0.02). With plain replay, the hippocampal memory matches a class-balanced ER buffer to within a point. Across 200 to 2,000 stored images the picture holds.
+3. **Which memories to forget is the whole question, and the two obvious answers each fail somewhere.** Forgetting the *weakest* traces (the ones the network keeps getting wrong) costs 1.6 to 5 points on clean streams, because it throws away the hard but correct examples. Forgetting the most *consolidated* traces (the ones the network already knows, the way memories leave the hippocampus once the neocortex has them) is fine on clean streams but collapses to 54% under label noise, because the memory fills up with mislabelled images. The rule picked on validation data does both: it forgets a trace once it has failed recall three times running, and otherwise forgets the most consolidated one.
+4. **What did not work: the spaced-repetition replay schedule.** Replaying the traces closest to being forgotten (Ebbinghaus-style) made no measurable difference in any benchmark (removing it changes accuracy by +0.1 to +0.7 points, never significant). Reinforcement matters only because it feeds the forgetting rule: take it away and the noisy-stream gain disappears (-11.2 points).
+5. **Against plain recurrent networks the gap is large, as expected.** An LSTM that reads MNIST row by row and learns five tasks in sequence ends at 19.8% (it remembers only the last task); with the hippocampal memory it ends at 89.3 to 90.9%. Online EWC does not help in the class-incremental setting (20.0%), in line with published results.
+
+All numbers come from code in this repo: 13 methods x 5 benchmarks x 5 seeds, settings chosen on a held-out validation split with separate seeds, test sets touched once. See [Limitations](#limitations-and-where-it-breaks).
+
+## The idea
+
+Deep networks trained on one task after another overwrite what they learned before (catastrophic forgetting; McCloskey and Cohen, 1989). The brain's answer, in complementary learning systems theory (McClelland, McNaughton and O'Reilly, 1995; Kumaran, Hassabis and McClelland, 2016), is two systems: a fast hippocampus that stores specific episodes, and a slow neocortex that learns general structure by having those episodes replayed to it. Not every episode survives. Memories that are recalled and reinforced stabilise; the rest fade along a forgetting curve (Ebbinghaus, 1885).
+
+This repo turns that into an algorithm and tests whether each piece earns its place.
+
+| Brain | This model |
+|---|---|
+| Neocortex: slow, general learner | The network being trained (an MLP, or an LSTM that reads images row by row) |
+| Hippocampus: fast episodic store | A memory of 500 past examples, each with a *stability* S and the time of its last review |
+| Forgetting curve | Predicted retention R = exp(-(now - last review) / S) |
+| Reactivation and replay | Each training step replays 32 stored examples alongside 32 new ones |
+| Reinforcement through successful recall | Each replay is a recall test: correct recall multiplies S by 2, a failure halves it |
+| Spaced repetition | Optional: replay the traces with the lowest predicted retention first |
+| Selective forgetting | When the memory is full, forget a trace that has failed recall 3 times running; if none, the most consolidated trace in the largest class |
+
+Every method admits new examples by reservoir sampling, so they all see the same number of new memories and differ only in what they replay and what they forget. The memory size, replay batch and network are identical for every replay method.
+
+### Related work and what is new here
+
+- **Replay with a small episodic memory** (ER: Rolnick et al., 2019; Chaudhry et al., 2019) and **DER++** (Buzzega et al., 2020), which also replays stored logits, are the baselines here, and DER++ is among the strongest simple methods on these benchmarks.
+- **Brain-inspired replay and complementary learning systems:** generative and brain-inspired replay (Shin et al., 2017; van de Ven, Siegelmann and Tolias, 2020), REMIND (Hayes et al., 2020) and CLS-ER (Arani, Sarfraz and Zonooz, 2022), which keeps fast and slow copies of the network itself. Those papers model the hippocampus as a store or a second network; this repo models the *life cycle of individual memories* inside the store.
+- **Choosing what to replay or store:** MIR (Aljundi et al., 2019a) replays the samples most hurt by the next update; GSS (Aljundi et al., 2019b) stores gradient-diverse samples; CORE (Zhang et al., 2024) sizes each task's share of the buffer by how fast it is forgotten.
+- **Forgetting curves and spaced repetition in training:** Amiri, Miller and Savova (2017) schedule training examples with Leitner queues; FOREVER (Feng et al., 2026) times replay for language models by an Ebbinghaus-style schedule. Here the schedule is tested in isolation, and it did not help.
+- **Noisy streams:** SPR (Kim et al., 2021) and CNLL (Karim et al., 2022) purify noisy continual-learning buffers with self-supervised learning. They are not reproduced here. The filtering in this repo comes for free from recall tracking and relies on the fact that networks fit clean labels before memorising noisy ones (Arpit et al., 2017).
+- **Regularisation:** EWC (Kirkpatrick et al., 2017), in its online form (Schwarz et al., 2018), is the regularisation baseline.
+
+**The contribution** is a controlled answer to one question: *if each memory carries a strength that is reinforced by successful recall and decays with time, which uses of that strength help a continual learner?* Answer: using it to decide what to forget helps a lot when the stream is noisy and costs nothing when it is clean; using it to schedule replay does not help.
+
+## Setup
+
+- **Benchmarks** (one shared 10-way output head, no task labels at test time, a single pass over the stream, batch 32):
+  - *Split MNIST* and *split Fashion-MNIST*: five tasks of two classes each, class-incremental.
+  - *Split MNIST with label noise*: the same stream with 10, 30 or 50% of training labels flipped to the other class of the same task. Test labels are clean.
+  - *Permuted MNIST*: ten tasks, each a fixed pixel shuffle, 10,000 training images per task, domain-incremental.
+  - *Split sequential MNIST*: split MNIST read one row per time step by an LSTM (128 units), the recurrent-network benchmark.
+- **Networks:** MLP 784-256-256-10 (SGD, learning rate 0.05) and LSTM-128 (Adam, 1e-3), fixed before any results were seen.
+- **Methods:** fine-tuning (lower bound), joint i.i.d. training over all tasks (upper bound), online EWC, ER with a reservoir buffer, ER with a class-balanced buffer, DER++ (alpha 0.3, beta 1), and the hippocampal memory added to ER and to DER++. All replay methods store 500 examples and replay 32 per step.
+- **Tuning:** [`scripts/tune.py`](scripts/tune.py) holds out 10% of each training set and uses seeds 100 to 102. It picked the forgetting rule, stability growth and schedule floor for the hippocampal memory (scored on clean and 30%-noise split MNIST together, so one setting has to work on both) and EWC's lambda. The full grid is in [`results/tuning.json`](results/tuning.json).
+- **Statistics:** 5 seeds per cell. Brackets are 95% confidence intervals across seeds; p-values are paired t-tests on the same seeds (same data order and initialisation).
+
+## Results
+
+Final accuracy is the mean test accuracy over all tasks after the last one. Forgetting is the average drop from each task's best accuracy to its final accuracy (Chaudhry et al., 2018).
+
+### 1. Split MNIST with 30% label noise
+
+| Method | Final accuracy (%) | Forgetting (pts) | vs ER | vs DER++ |
+|---|---:|---:|---:|---:|
+| Fine-tuning | 18.6 [17.0, 20.2] | 93.9 [89.4, 98.4] | -52.2 (p=0.000) | -58.7 (p=0.000) |
+| Online EWC | 9.4 [8.9, 10.0] | 28.1 [0.3, 56.0] | -61.3 (p=0.000) | -67.8 (p=0.000) |
+| ER (reservoir) | 70.8 [64.1, 77.5] | 26.0 [21.3, 30.8] |  | -6.5 (p=0.087) |
+| ER (balanced) | 72.0 [70.1, 73.9] | 25.0 [18.1, 31.9] | +1.2 (p=0.624) | -5.3 (p=0.017) |
+| DER++ | 77.3 [74.4, 80.1] | 21.5 [17.9, 25.0] | +6.5 (p=0.087) |  |
+| **Hippocampal replay (ours)** | 84.9 [83.4, 86.3] | 10.0 [6.5, 13.5] | +14.1 (p=0.002) | +7.6 (p=0.004) |
+| **Hippocampal DER++ (ours)** | 89.6 [87.5, 91.6] | 7.2 [4.5, 9.8] | +18.8 (p=0.001) | +12.3 (p=0.002) |
+| Joint (upper bound) | 90.0 [84.2, 95.8] |  |  |  |
+### 2. Clean benchmarks
+
+**Split MNIST**
+
+| Method | Final accuracy (%) | Forgetting (pts) | vs ER | vs DER++ |
+|---|---:|---:|---:|---:|
+| Fine-tuning | 19.2 [18.5, 19.9] | 99.0 [98.7, 99.2] | -65.9 (p=0.000) | -71.3 (p=0.000) |
+| Online EWC | 19.0 [18.1, 20.0] | 98.9 [98.7, 99.2] | -66.1 (p=0.000) | -71.5 (p=0.000) |
+| ER (reservoir) | 85.1 [83.3, 87.0] | 15.8 [13.8, 17.8] |  | -5.4 (p=0.000) |
+| ER (balanced) | 86.3 [84.3, 88.2] | 14.2 [11.9, 16.5] | +1.1 (p=0.031) | -4.2 (p=0.001) |
+| DER++ | 90.5 [89.3, 91.7] | 8.7 [7.5, 9.8] | +5.4 (p=0.000) |  |
+| **Hippocampal replay (ours)** | 86.3 [84.6, 88.0] | 14.0 [12.4, 15.7] | +1.2 (p=0.023) | -4.2 (p=0.000) |
+| **Hippocampal DER++ (ours)** | 90.9 [89.8, 91.9] | 8.3 [7.1, 9.4] | +5.7 (p=0.000) | +0.3 (p=0.271) |
+| Joint (upper bound) | 93.5 [93.0, 94.0] |  |  |  |
+**Split Fashion-MNIST**
+
+| Method | Final accuracy (%) | Forgetting (pts) | vs ER | vs DER++ |
+|---|---:|---:|---:|---:|
+| Fine-tuning | 19.9 [19.9, 20.0] | 98.5 [98.2, 98.8] | -56.6 (p=0.000) | -59.1 (p=0.000) |
+| Online EWC | 19.9 [19.9, 20.0] | 98.5 [98.2, 98.7] | -56.6 (p=0.000) | -59.1 (p=0.000) |
+| ER (reservoir) | 76.5 [74.3, 78.7] | 24.7 [21.9, 27.6] |  | -2.6 (p=0.044) |
+| ER (balanced) | 76.7 [75.0, 78.4] | 24.6 [21.8, 27.4] | +0.2 (p=0.847) | -2.4 (p=0.059) |
+| DER++ | 79.1 [77.2, 81.0] | 19.8 [17.4, 22.1] | +2.6 (p=0.044) |  |
+| **Hippocampal replay (ours)** | 77.5 [76.9, 78.1] | 24.0 [22.8, 25.1] | +1.0 (p=0.292) | -1.6 (p=0.044) |
+| **Hippocampal DER++ (ours)** | 79.5 [78.4, 80.6] | 18.9 [16.3, 21.5] | +3.0 (p=0.006) | +0.4 (p=0.398) |
+| Joint (upper bound) | 81.8 [79.7, 84.0] |  |  |  |
+**Permuted MNIST (10 tasks)**
+
+| Method | Final accuracy (%) | Forgetting (pts) | vs ER | vs DER++ |
+|---|---:|---:|---:|---:|
+| Fine-tuning | 73.1 [72.0, 74.2] | 17.6 [16.5, 18.8] | -13.4 (p=0.000) | -16.0 (p=0.000) |
+| Online EWC | 77.5 [75.5, 79.4] | 11.2 [9.5, 13.0] | -9.0 (p=0.000) | -11.6 (p=0.000) |
+| ER (reservoir) | 86.5 [86.2, 86.8] | 4.5 [4.2, 4.8] |  | -2.6 (p=0.000) |
+| ER (balanced) | 85.7 [84.6, 86.8] | 5.3 [4.0, 6.5] | -0.8 (p=0.093) | -3.3 (p=0.001) |
+| DER++ | 89.1 [88.9, 89.2] | 2.1 [2.0, 2.2] | +2.6 (p=0.000) |  |
+| **Hippocampal replay (ours)** | 86.5 [86.2, 86.9] | 4.6 [4.3, 4.9] | +0.1 (p=0.508) | -2.5 (p=0.000) |
+| **Hippocampal DER++ (ours)** | 89.3 [89.1, 89.5] | 1.6 [1.5, 1.8] | +2.9 (p=0.000) | +0.3 (p=0.019) |
+| Joint (upper bound) | 88.1 [87.3, 88.9] |  |  |  |
+On permuted MNIST the replay methods finish above joint training, because in a single pass they make two gradient updates per step (new and replayed data) against joint training's one.
+
+**Split sequential MNIST on an LSTM**
+
+| Method | Final accuracy (%) | Forgetting (pts) | vs ER | vs DER++ |
+|---|---:|---:|---:|---:|
+| Fine-tuning | 19.8 [19.2, 20.4] | 97.8 [96.6, 99.0] | -69.5 (p=0.000) | -69.8 (p=0.000) |
+| Online EWC | 20.0 [18.9, 21.2] | 97.8 [96.0, 99.7] | -69.3 (p=0.000) | -69.6 (p=0.000) |
+| ER (reservoir) | 89.3 [88.1, 90.6] | 10.9 [9.2, 12.6] |  | -0.3 (p=0.467) |
+| ER (balanced) | 88.7 [86.6, 90.7] | 11.1 [8.1, 14.2] | -0.6 (p=0.438) | -0.9 (p=0.312) |
+| DER++ | 89.6 [87.8, 91.4] | 10.8 [8.2, 13.5] | +0.3 (p=0.467) |  |
+| **Hippocampal replay (ours)** | 89.3 [87.8, 90.8] | 10.8 [9.4, 12.3] | -0.1 (p=0.954) | -0.4 (p=0.737) |
+| **Hippocampal DER++ (ours)** | 90.9 [89.1, 92.7] | 9.0 [6.7, 11.3] | +1.6 (p=0.141) | +1.3 (p=0.227) |
+| Joint (upper bound) | 95.6 [95.3, 95.9] |  |  |  |
+![Final accuracy on all five benchmarks](figures/benchmarks.png)
+
+### 3. Ablations: which mechanism does the work?
+
+Each row removes or swaps one mechanism of the hippocampal replay model. Final accuracy, %, mean of 5 seeds; full tables with intervals and p-values are in [`results/tables`](results/tables).
+
+| Variant | Split MNIST | Split Fashion | 30% noise | Permuted | Sequential (LSTM) |
+|---|---:|---:|---:|---:|---:|
+| **Full model** | 86.3 | 77.5 | 84.9 | 86.5 | 89.3 |
+| without the spaced-repetition schedule | 87.0 | 78.1 | 85.3 | 86.6 | 89.6 |
+| without reinforcement (stability never changes) | 86.3 | 77.3 | 73.7 | 86.4 | 89.5 |
+| without the forgetting rule (forget at random) | 86.3 | 77.8 | 70.1 | 86.5 | 88.2 |
+| forget the weakest traces only | 82.0 | 73.4 | 83.3 | 85.0 | 84.3 |
+| forget the most consolidated traces only | 87.0 | 76.4 | 54.2 | 86.8 | 89.8 |
+| class-balanced ER (no hippocampal mechanism) | 86.3 | 76.7 | 72.0 | 85.7 | 88.7 |
+
+The spaced-repetition schedule never matters. On clean streams no single mechanism matters either, as long as the forgetting rule is not "forget the weakest". Under label noise, reinforcement and the forgetting rule are both essential: they are what lets the memory notice that a trace keeps failing recall.
+
+![What the memory keeps](figures/memory_contents.png)
+
+### 4. More label noise, and other memory sizes
+
+| Method | 0% noise | 10% noise | 30% noise | 50% noise |
+|---|---:|---:|---:|---:|
+| ER (reservoir) | 85.1 [83.3, 87.0] | 82.7 [80.6, 84.7] | 70.8 [64.1, 77.5] | 44.6 [40.1, 49.0] |
+| ER (balanced) | 86.3 [84.3, 88.2] | 83.8 [81.2, 86.3] | 72.0 [70.1, 73.9] | 40.6 [37.7, 43.4] |
+| DER++ | 90.5 [89.3, 91.7] | 89.1 [88.6, 89.6] | 77.3 [74.4, 80.1] | 45.9 [40.9, 51.0] |
+| Hippocampal replay (ours) | 86.3 [84.6, 88.0] | 86.7 [85.2, 88.2] | 84.9 [83.4, 86.3] | 44.1 [26.2, 61.9] |
+| Hippocampal DER++ (ours) | 90.9 [89.8, 91.9] | 90.4 [89.7, 91.1] | 89.6 [87.5, 91.6] | 44.8 [39.8, 49.8] |
+At 50% noise the labels inside each task carry no information about which of its two classes an image belongs to, so no method can learn the tasks and all of them end near 45%. The hippocampal memory has nothing to filter there and its runs vary widely.
+
+**Memory size, split MNIST**
+
+| Method | 200 traces | 500 traces | 1000 traces | 2000 traces |
+|---|---:|---:|---:|---:|
+| ER (reservoir) | 76.9 [73.9, 80.0] | 85.1 [83.3, 87.0] | 88.5 [87.4, 89.5] | 90.6 [89.1, 92.1] |
+| ER (balanced) | 78.5 [75.3, 81.6] | 86.3 [84.3, 88.2] | 87.7 [85.5, 89.9] | 90.8 [89.5, 92.0] |
+| DER++ | 86.4 [85.3, 87.4] | 90.5 [89.3, 91.7] | 91.9 [91.2, 92.7] | 92.9 [92.4, 93.4] |
+| Hippocampal replay (ours) | 79.2 [76.6, 81.9] | 86.3 [84.6, 88.0] | 89.2 [88.3, 90.1] | 91.0 [89.6, 92.3] |
+| Hippocampal DER++ (ours) | 86.9 [85.7, 88.1] | 90.9 [89.8, 91.9] | 91.9 [91.0, 92.8] | 92.6 [91.7, 93.6] |
+**Memory size, split Fashion-MNIST**
+
+| Method | 200 traces | 500 traces | 1000 traces | 2000 traces |
+|---|---:|---:|---:|---:|
+| ER (reservoir) | 72.7 [71.1, 74.4] | 76.5 [74.3, 78.7] | 79.7 [78.4, 81.0] | 80.7 [79.8, 81.7] |
+| ER (balanced) | 73.8 [72.9, 74.6] | 76.7 [75.0, 78.4] | 79.1 [77.0, 81.2] | 80.8 [79.6, 82.0] |
+| DER++ | 76.9 [75.7, 78.1] | 79.1 [77.2, 81.0] | 81.0 [79.9, 82.0] | 81.7 [80.7, 82.7] |
+| Hippocampal replay (ours) | 73.0 [71.0, 75.0] | 77.5 [76.9, 78.1] | 79.1 [78.5, 79.7] | 79.9 [79.3, 80.6] |
+| Hippocampal DER++ (ours) | 76.0 [74.2, 77.8] | 79.5 [78.4, 80.6] | 80.8 [80.1, 81.5] | 81.7 [80.4, 82.9] |
+![Memory size sweep](figures/buffer_sweep.png)
+
+![Forgetting curve of the first task](figures/forgetting_curves.png)
+
+## Limitations and where it breaks
+
+- **No gain on clean data.** On every clean benchmark the hippocampal memory ties the matched baseline. Its value is robustness to a noisy stream, not higher accuracy in general.
+- **Small benchmarks.** MNIST-scale data and small networks, chosen so that 13 methods x 5 seeds run on a laptop CPU. Whether the noise result holds on CIFAR-100 or Tiny-ImageNet with a ResNet is untested.
+- **Symmetric, within-task label noise only.** Real label noise is often structured (similar classes confused more). The filter relies on mislabelled examples being harder to recall than clean ones, which is weaker for structured noise.
+- **Not compared with purpose-built noisy-stream methods** (SPR, CNLL), which use self-supervised training and are heavier. The claim is only against replay baselines at matched memory and compute.
+- **Online EWC was tuned on clean split MNIST** and becomes unstable on the noisy stream (9.4%). It does not change any conclusion, since EWC fails in the class-incremental setting anyway.
+- **The schedule was tuned to near-uniform.** Validation preferred a large uniform floor in the replay schedule, which explains why it hardly differs from uniform replay ([`figures/replay_share.png`](figures/replay_share.png)). Sharper schedules scored lower on validation.
+- **A biological analogy, not a model of the hippocampus.** Stability, recall tests and forgetting rules are inspired by memory research; nothing here is fitted to neural or behavioural data.
+
+## Reproduce
+
+```bash
+pip install -r requirements.txt   # or the exact versions in requirements-lock.txt
+make test       # 18 unit tests, ~10 s
+make synthetic  # 1-minute end-to-end dry run on synthetic images, no download
+make data       # MNIST + Fashion-MNIST, ~41 MB, checksummed
+make tune       # settings picked on validation data (~4 min on 4 CPU cores)
+make run        # all experiments (~35 min on 4 CPU cores)
+make diagnose summary figures
+```
+
+Set `SEAHORSE_DATA` to keep the data elsewhere and `SEAHORSE_WORKERS` to change the number of parallel runs. Raw per-run results (accuracy matrices, forgetting curves, memory contents) are in [`results/raw`](results/raw).
+
+## Repository layout
+
+```
+src/seahorse/
+  memory.py      the hippocampus: stability, recall-driven reinforcement, scheduling, forgetting rules
+  methods.py     fine-tuning, online EWC, ER, DER++, the hippocampal learners and their ablations
+  models.py      the neocortex: MLP and row-by-row LSTM
+  data.py        MNIST / Fashion-MNIST readers and the five benchmarks
+  train.py       one pass over a task stream, accuracy matrix and forgetting curve
+  evaluation.py  average accuracy, forgetting, backward transfer, intervals and paired tests
+scripts/         download, tune, run, diagnose, summarise, plot
+results/         tables (CSV + Markdown), key numbers, tuning grid, raw runs
+paper/           short research note (Markdown and PDF)
+```
+
+## Research note
+
+A four-page write-up with the method, the full set of results and the discussion is in [`paper/research_note.pdf`](paper/research_note.pdf) ([Markdown](paper/research_note.md)).
+
+## References
+
+- Aljundi, R. et al. (2019a). Online continual learning with maximally interfered retrieval. NeurIPS.
+- Aljundi, R., Lin, M., Goujaud, B. and Bengio, Y. (2019b). Gradient based sample selection for online continual learning. NeurIPS.
+- Amiri, H., Miller, T. and Savova, G. (2017). Repeat before forgetting: spaced repetition for efficient and effective training of neural networks. EMNLP.
+- Arani, E., Sarfraz, F. and Zonooz, B. (2022). Learning fast, learning slow: a general continual learning method based on complementary learning system. ICLR.
+- Arpit, D. et al. (2017). A closer look at memorization in deep networks. ICML.
+- Buzzega, P. et al. (2020). Dark experience for general continual learning: a strong, simple baseline. NeurIPS.
+- Chaudhry, A. et al. (2018). Riemannian walk for incremental learning. ECCV.
+- Chaudhry, A. et al. (2019). On tiny episodic memories in continual learning. arXiv:1902.10486.
+- Ebbinghaus, H. (1885). Über das Gedächtnis.
+- Feng, Y. et al. (2026). FOREVER: forgetting curve-inspired memory replay for language model continual learning. arXiv:2601.03938.
+- Hayes, T. L. et al. (2020). REMIND your neural network to prevent catastrophic forgetting. ECCV.
+- Karim, N. et al. (2022). CNLL: a semi-supervised approach for continual noisy label learning. CVPR Workshops.
+- Kim, C. D., Jeong, J., Moon, S. and Kim, G. (2021). Continual learning on noisy data streams via self-purified replay. ICCV.
+- Kirkpatrick, J. et al. (2017). Overcoming catastrophic forgetting in neural networks. PNAS.
+- Kumaran, D., Hassabis, D. and McClelland, J. L. (2016). What learning systems do intelligent agents need? Trends in Cognitive Sciences.
+- McClelland, J. L., McNaughton, B. L. and O'Reilly, R. C. (1995). Why there are complementary learning systems in the hippocampus and neocortex. Psychological Review.
+- McCloskey, M. and Cohen, N. J. (1989). Catastrophic interference in connectionist networks. Psychology of Learning and Motivation.
+- Rolnick, D. et al. (2019). Experience replay for continual learning. NeurIPS.
+- Schwarz, J. et al. (2018). Progress & compress: a scalable framework for continual learning. ICML.
+- Shin, H., Lee, J. K., Kim, J. and Kim, J. (2017). Continual learning with deep generative replay. NeurIPS.
+- van de Ven, G. M., Siegelmann, H. T. and Tolias, A. S. (2020). Brain-inspired replay for continual learning with artificial neural networks. Nature Communications.
+- Zhang, J. et al. (2024). CORE: mitigating catastrophic forgetting in continual learning through cognitive replay. arXiv:2402.01348.
+
+## License
+
+MIT. MNIST (LeCun, Cortes and Burges) and Fashion-MNIST (Xiao, Rasul and Vollgraf, 2017, MIT license) are downloaded from their public mirrors and not redistributed here.

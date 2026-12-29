@@ -1,0 +1,52 @@
+"""Download MNIST and Fashion-MNIST (original gzipped IDX files, ~41 MB) and verify SHA-256.
+
+    python scripts/download_data.py        # -> data/mnist/ and data/fashion/
+"""
+import _common  # noqa: F401
+import hashlib
+import time
+import urllib.request
+
+from seahorse.data import DATA_DIR, FILES
+
+SOURCES = {
+    "mnist": "https://ossci-datasets.s3.amazonaws.com/mnist",  # PyTorch's mirror of the original files
+    "fashion": "http://fashion-mnist.s3-website.eu-central-1.amazonaws.com",  # Zalando Research
+}
+SHA256 = {
+    "mnist/train-images-idx3-ubyte.gz": "440fcabf73cc546fa21475e81ea370265605f56be210a4024d2ca8f203523609",
+    "mnist/train-labels-idx1-ubyte.gz": "3552534a0a558bbed6aed32b30c495cca23d567ec52cac8be1a0730e8010255c",
+    "mnist/t10k-images-idx3-ubyte.gz": "8d422c7b0a1c1c79245a5bcf07fe86e33eeafee792b84584aec276f5a2dbc4e6",
+    "mnist/t10k-labels-idx1-ubyte.gz": "f7ae60f92e00ec6debd23a6088c31dbd2371eca3ffa0defaefb259924204aec6",
+    "fashion/train-images-idx3-ubyte.gz": "3aede38d61863908ad78613f6a32ed271626dd12800ba2636569512369268a84",
+    "fashion/train-labels-idx1-ubyte.gz": "a04f17134ac03560a47e3764e11b92fc97de4d1bfaf8ba1a3aa29af54cc90845",
+    "fashion/t10k-images-idx3-ubyte.gz": "346e55b948d973a97e58d2351dde16a484bd415d4595297633bb08f03db6a073",
+    "fashion/t10k-labels-idx1-ubyte.gz": "67da17c76eaffca5446c3361aaab5c3cd6d1c2608764d35dfb1850b086bf8dd5",
+}
+
+
+def main():
+    for name, base in SOURCES.items():
+        for fname in FILES.values():
+            rel = f"{name}/{fname}"
+            out = DATA_DIR / rel
+            if out.exists() and hashlib.sha256(out.read_bytes()).hexdigest() == SHA256[rel]:
+                continue
+            out.parent.mkdir(parents=True, exist_ok=True)
+            for attempt in range(4):
+                try:
+                    with urllib.request.urlopen(f"{base}/{fname}", timeout=60) as r:
+                        data = r.read()
+                    if hashlib.sha256(data).hexdigest() != SHA256[rel]:
+                        raise IOError(f"checksum mismatch for {rel}")
+                    out.write_bytes(data)
+                    print("ok", rel)
+                    break
+                except Exception:
+                    if attempt == 3:
+                        raise
+                    time.sleep(2 * (attempt + 1))
+
+
+if __name__ == "__main__":
+    main()
