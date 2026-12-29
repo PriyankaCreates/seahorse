@@ -2,11 +2,13 @@
 
 *Hippocampus-inspired continual learning that forgets bad memories. (Hippocampus is Greek for seahorse, after the shape of the brain region.)*
 
-![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) ![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A neural network with a hippocampus. A small episodic memory sits beside the network, gives every stored experience a memory strength that grows when the network recalls it and shrinks when it fails, and uses that strength to decide what to forget. I tested it against strong continual-learning baselines on five benchmarks, with ablations of every mechanism.**
 
 ![On a clean stream the hippocampal memory matches DER++. When 30% of training labels are wrong it keeps accuracy at 90%, 12 points above DER++, because it forgets the memories the network can never recall and keeps the mislabelled share of its memory near 9% instead of 30%.](figures/headline.png)
+
+**Try it:** the [Colab demo](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) trains ER, DER++ and Seahorse on a noisy stream on a free CPU runtime in a few minutes, and shows what each memory keeps.
 
 ## Headline findings
 
@@ -217,6 +219,7 @@ src/seahorse/
 scripts/         download, tune, run, diagnose, summarise, plot
 results/         tables (CSV + Markdown), key numbers, tuning grid, raw runs
 paper/           short research note (Markdown and PDF)
+notebooks/       Colab demo
 ```
 
 ## Research note
