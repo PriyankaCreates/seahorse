@@ -5,3 +5,4 @@ __pycache__/
 results/raw_quick/
 results/tuning_quick.json
 paper/*.docx
+results/raw/cifar10n_runs/

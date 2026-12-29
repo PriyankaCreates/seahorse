@@ -2,9 +2,9 @@
 
 *Hippocampus-inspired continual learning that forgets bad memories. (Hippocampus is Greek for seahorse, after the shape of the brain region.)*
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) ![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) ![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST%20%7C%20CIFAR--10N-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-**A neural network with a hippocampus. A small episodic memory sits beside the network, gives every stored experience a memory strength that grows when the network recalls it and shrinks when it fails, and uses that strength to decide what to forget. I tested it against strong continual-learning baselines on five benchmarks, with ablations of every mechanism.**
+**A neural network with a hippocampus. A small episodic memory sits beside the network, gives every stored experience a memory strength that grows when the network recalls it and shrinks when it fails, and uses that strength to decide what to forget. I tested it against strong continual-learning baselines on five benchmarks plus real human label noise (CIFAR-10N), with ablations of every mechanism.**
 
 ![On a clean stream the hippocampal memory matches DER++. When 30% of training labels are wrong it keeps accuracy at 90%, 12 points above DER++, because it forgets the memories the network can never recall and keeps the mislabelled share of its memory near 9% instead of 30%.](figures/headline.png)
 
@@ -16,7 +16,8 @@
 2. **On clean streams it ties the strongest baseline, it does not beat it.** Hippocampal DER++ vs DER++: split MNIST 90.9 vs 90.5, split Fashion-MNIST 79.5 vs 79.1, sequential MNIST on an LSTM 90.9 vs 89.6 (none significant), permuted MNIST 89.3 vs 89.1 (+0.3, p = 0.02). With plain replay, the hippocampal memory matches a class-balanced ER buffer to within a point. Across 200 to 2,000 stored images the picture holds.
 3. **Which memories to forget is the whole question, and the two obvious answers each fail somewhere.** Forgetting the *weakest* traces (the ones the network keeps getting wrong) costs 1.6 to 5 points on clean streams, because it throws away the hard but correct examples. Forgetting the most *consolidated* traces (the ones the network already knows, the way memories leave the hippocampus once the neocortex has them) is fine on clean streams but collapses to 54% under label noise, because the memory fills up with mislabelled images. The rule picked on validation data does both: it forgets a trace once it has failed recall three times running, and otherwise forgets the most consolidated one.
 4. **What did not work: the spaced-repetition replay schedule.** Replaying the traces closest to being forgotten (Ebbinghaus-style) made no measurable difference in any benchmark (removing it changes accuracy by +0.1 to +0.7 points, never significant). Reinforcement matters only because it feeds the forgetting rule: take it away and the noisy-stream gain disappears (-11.2 points).
-5. **Against plain recurrent networks the gap is large, as expected.** An LSTM that reads MNIST row by row and learns five tasks in sequence ends at 19.8% (it remembers only the last task); with the hippocampal memory it ends at 89.3 to 90.9%. Online EWC does not help in the class-incremental setting (20.0%), in line with published results.
+5. **On real human label noise the direction holds, but the evidence is weaker.** On split CIFAR-10 trained with CIFAR-10N's human annotations, Seahorse + DER++ beats DER++ by 4.9 points when one annotator's labels are used (17% wrong; 41.7% vs 36.7%) and by 4.6 points on the worst label set (40% wrong; 36.2% vs 31.7%), on 4 of 5 seeds each, but neither gap is significant at the 5% level (p = 0.09 and 0.07). With fewer wrong labels (0% and 9%) the two tie. Plain Seahorse shows no clear gain over ER on CIFAR-10N.
+6. **Against plain recurrent networks the gap is large, as expected.** An LSTM that reads MNIST row by row and learns five tasks in sequence ends at 19.8% (it remembers only the last task); with the hippocampal memory it ends at 89.3 to 90.9%. Online EWC does not help in the class-incremental setting (20.0%), in line with published results.
 
 All numbers come from code in this repo: 13 methods x 5 benchmarks x 5 seeds, settings chosen on a held-out validation split with separate seeds, test sets touched once. See [Limitations](#limitations-and-where-it-breaks).
 
@@ -182,11 +183,33 @@ At 50% noise the labels inside each task carry no information about which of its
 
 ![Forgetting curve of the first task](figures/forgetting_curves.png)
 
+### 5. Real human label noise: CIFAR-10N
+
+The noise above is synthetic. CIFAR-10N (Wei et al., 2022) re-labelled the CIFAR-10 training set with human annotators on Amazon Mechanical Turk, so its mistakes are the ones people actually make rather than random flips. Split CIFAR-10: five tasks of two classes, each task holding the images whose *annotated* label is in its pair, so a mislabelled image can belong to a class from another task. Test labels are CIFAR-10's own. A 4-layer CNN (0.6 M parameters), one pass, 1,000 stored images. The Seahorse settings are the ones tuned on MNIST validation data, used unchanged. DER++ and Seahorse + DER++ have 5 seeds, the rest 3.
+
+| Labels (share wrong) | Fine-tuning | ER (reservoir) | DER++ | Hippocampal replay | Hippocampal DER++ | Joint (upper bound) |
+|---|---:|---:|---:|---:|---:|---:|
+| Original labels (0%) | 14.4 [12.0, 16.8] | 34.2 [27.6, 40.8] | 44.3 [41.6, 47.0] | 41.3 [28.6, 54.0] | 45.3 [42.0, 48.5] | 49.4 [45.0, 53.8] |
+| Aggregate (3 annotators) (9%) | 15.5 [14.4, 16.6] | 35.9 [27.4, 44.3] | 41.8 [37.2, 46.4] | 37.9 [30.8, 44.9] | 42.9 [40.0, 45.7] | 49.3 [43.8, 54.7] |
+| One annotator (17%) | 13.1 [6.2, 20.0] | 31.3 [23.7, 38.9] | 36.7 [29.0, 44.5] | 33.6 [32.0, 35.3] | 41.7 [39.3, 44.1] | 47.1 [44.4, 49.8] |
+| Worst of 3 annotators (40%) | 10.8 [7.2, 14.4] | 29.0 [11.7, 46.4] | 31.7 [26.8, 36.6] | 29.3 [21.0, 37.7] | 36.2 [34.2, 38.3] | 42.6 [34.3, 50.8] |
+
+| Labels | Seahorse + DER++ minus DER++ (pts) | Seahorse minus ER (pts) |
+|---|---:|---:|
+| Original labels (0%) | +1.0 (p=0.53, better on 4/5 seeds) | +7.1 (p=0.05) |
+| Aggregate (3 annotators) (9%) | +1.1 (p=0.56, better on 3/5 seeds) | +2.0 (p=0.32) |
+| One annotator (17%) | +4.9 (p=0.09, better on 4/5 seeds) | +2.4 (p=0.38) |
+| Worst of 3 annotators (40%) | +4.6 (p=0.07, better on 4/5 seeds) | +0.3 (p=0.94) |
+
+![CIFAR-10N results](figures/cifar10n.png)
+
+The pattern matches the MNIST study: the gain over DER++ appears as the share of wrong labels grows and disappears on clean labels. It is smaller and noisier here. Single-pass training of a CNN on CIFAR-10 is unstable from seed to seed (DER++ ranges from 28% to 41% with one annotator's labels), and with 5 seeds a 4 to 5 point gain is suggestive, not established. On the noisy label sets Seahorse + DER++ also varies far less across seeds than DER++ (34% to 38% against 28% to 38% on the worst set). Reproduce with `make cifar10n` (about 1.5 hours on 4 CPU cores).
+
 ## Limitations and where it breaks
 
 - **No gain on clean data.** On every clean benchmark the hippocampal memory ties the matched baseline. Its value is robustness to a noisy stream, not higher accuracy in general.
-- **Small benchmarks.** MNIST-scale data and small networks, chosen so that 13 methods x 5 seeds run on a laptop CPU. Whether the noise result holds on CIFAR-100 or Tiny-ImageNet with a ResNet is untested.
-- **Symmetric, within-task label noise only.** Real label noise is often structured (similar classes confused more). The filter relies on mislabelled examples being harder to recall than clean ones, which is weaker for structured noise.
+- **Small benchmarks.** MNIST-scale data, CIFAR-10 and small networks, chosen so that everything runs on a laptop CPU. On CIFAR-10N the gain over DER++ is not statistically significant with 5 seeds; whether it holds on CIFAR-100N or with a ResNet and several passes is untested.
+- **Structured noise is harder.** On MNIST the noise is symmetric within each task. Real label noise is structured (similar classes confused more), and on CIFAR-10N the gain is smaller, plausibly because a plausible wrong label is easier for the network to fit and so fails recall less often.
 - **Not compared with purpose-built noisy-stream methods** (SPR, CNLL), which use self-supervised training and are heavier. The claim is only against replay baselines at matched memory and compute.
 - **Online EWC was tuned on clean split MNIST** and becomes unstable on the noisy stream (9.4%). It does not change any conclusion, since EWC fails in the class-incremental setting anyway.
 - **The schedule was tuned to near-uniform.** Validation preferred a large uniform floor in the replay schedule, which explains why it hardly differs from uniform replay ([`figures/replay_share.png`](figures/replay_share.png)). Sharper schedules scored lower on validation.
@@ -202,6 +225,7 @@ make data       # MNIST + Fashion-MNIST, ~41 MB, checksummed
 make tune       # settings picked on validation data (~4 min on 4 CPU cores)
 make run        # all experiments (~35 min on 4 CPU cores)
 make diagnose summary figures
+make cifar10n    # real human label noise on CIFAR-10N (~1.5 h, downloads CIFAR-10, 163 MB)
 ```
 
 Set `SEAHORSE_DATA` to keep the data elsewhere and `SEAHORSE_WORKERS` to change the number of parallel runs. Raw per-run results (accuracy matrices, forgetting curves, memory contents) are in [`results/raw`](results/raw).
@@ -212,8 +236,8 @@ Set `SEAHORSE_DATA` to keep the data elsewhere and `SEAHORSE_WORKERS` to change 
 src/seahorse/
   memory.py      the hippocampus: stability, recall-driven reinforcement, scheduling, forgetting rules
   methods.py     fine-tuning, online EWC, ER, DER++, the hippocampal learners and their ablations
-  models.py      the neocortex: MLP and row-by-row LSTM
-  data.py        MNIST / Fashion-MNIST readers and the five benchmarks
+  models.py      the neocortex: MLP, row-by-row LSTM and a small CNN
+  data.py        MNIST / Fashion-MNIST / CIFAR-10N readers and the benchmarks
   train.py       one pass over a task stream, accuracy matrix and forgetting curve
   evaluation.py  average accuracy, forgetting, backward transfer, intervals and paired tests
 scripts/         download, tune, run, diagnose, summarise, plot
@@ -237,6 +261,7 @@ A four-page write-up with the method, the full set of results and the discussion
 - Chaudhry, A. et al. (2018). Riemannian walk for incremental learning. ECCV.
 - Chaudhry, A. et al. (2019). On tiny episodic memories in continual learning. arXiv:1902.10486.
 - Ebbinghaus, H. (1885). Über das Gedächtnis.
+- Krizhevsky, A. (2009). Learning multiple layers of features from tiny images. Technical report, University of Toronto.
 - Feng, Y. et al. (2026). FOREVER: forgetting curve-inspired memory replay for language model continual learning. arXiv:2601.03938.
 - Hayes, T. L. et al. (2020). REMIND your neural network to prevent catastrophic forgetting. ECCV.
 - Karim, N. et al. (2022). CNLL: a semi-supervised approach for continual noisy label learning. CVPR Workshops.
@@ -249,8 +274,9 @@ A four-page write-up with the method, the full set of results and the discussion
 - Schwarz, J. et al. (2018). Progress & compress: a scalable framework for continual learning. ICML.
 - Shin, H., Lee, J. K., Kim, J. and Kim, J. (2017). Continual learning with deep generative replay. NeurIPS.
 - van de Ven, G. M., Siegelmann, H. T. and Tolias, A. S. (2020). Brain-inspired replay for continual learning with artificial neural networks. Nature Communications.
+- Wei, J., Zhu, Z., Cheng, H., Liu, T., Niu, G. and Liu, Y. (2022). Learning with noisy labels revisited: a study using real-world human annotations. ICLR.
 - Zhang, J. et al. (2024). CORE: mitigating catastrophic forgetting in continual learning through cognitive replay. arXiv:2402.01348.
 
 ## License
 
-MIT. MNIST (LeCun, Cortes and Burges) and Fashion-MNIST (Xiao, Rasul and Vollgraf, 2017, MIT license) are downloaded from their public mirrors and not redistributed here.
+MIT. MNIST (LeCun, Cortes and Burges), Fashion-MNIST (Xiao, Rasul and Vollgraf, 2017, MIT license), CIFAR-10 (Krizhevsky, 2009) and the CIFAR-10N annotations (Wei et al., 2022) are downloaded from their public sources and not redistributed here.
