@@ -78,3 +78,16 @@ def test_weak_and_consolidated_rules():
         mem.add(torch.randn(4, 4), torch.zeros(4, dtype=torch.long), task=0, step=0)
         mem.stability[:] = [8, 64, 2, 16]
         assert mem._victim() == expect
+
+
+def test_eviction_bookkeeping_records_reason_and_noise():
+    mem = EpisodicMemory(4, (4,), policy="balanced", evict="hybrid", reinforce=True, s0=8, seed=0)
+    mem.add(torch.randn(4, 4), torch.zeros(4, dtype=torch.long), task=0, step=0,
+            noisy=np.array([False, False, True, False]))
+    mem.stability[:] = [8, 64, 1, 16]
+    mem.n_seen = 3  # force admission of the next example
+    mem.rng = np.random.default_rng(1)
+    while mem.n_evicted == 0:
+        mem.add(torch.randn(1, 4), torch.zeros(1, dtype=torch.long), task=0, step=1, noisy=np.array([False]))
+    assert mem.evictions == {("failing", True): 1}
+    assert not mem.noisy.any()

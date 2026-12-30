@@ -2,7 +2,7 @@
 
 *Hippocampus-inspired continual learning that forgets bad memories. (Hippocampus is Greek for seahorse, after the shape of the brain region.)*
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) ![Tests](https://img.shields.io/badge/tests-18%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST%20%7C%20CIFAR--10N-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) ![Tests](https://img.shields.io/badge/tests-20%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST%20%7C%20CIFAR--10N-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A neural network with a hippocampus. A small episodic memory sits beside the network, gives every stored experience a memory strength that grows when the network recalls it and shrinks when it fails, and uses that strength to decide what to forget. I tested it against strong continual-learning baselines on five benchmarks plus real human label noise (CIFAR-10N), with ablations of every mechanism.**
 
@@ -13,10 +13,10 @@
 ## Headline findings
 
 1. **Selective forgetting is what pays off, and it pays off most on a messy stream.** When 30% of training labels are wrong, the hippocampal memory added to DER++ reaches **89.6%** final accuracy on split MNIST against **77.3%** for DER++ (+12.3 points, p = 0.002 over 5 paired seeds) and 70.8% for experience replay (ER). That is level with joint i.i.d. training on the same noisy data (90.0%). The plain hippocampal replay version beats ER by 14.1 points. The reason is visible in the memory itself: ER's memory is 28% mislabelled, a copy of the stream; the hippocampal memory is 9%.
-2. **On clean streams it ties the strongest baseline, it does not beat it.** Hippocampal DER++ vs DER++: split MNIST 90.9 vs 90.5, split Fashion-MNIST 79.5 vs 79.1, sequential MNIST on an LSTM 90.9 vs 89.6 (none significant), permuted MNIST 89.3 vs 89.1 (+0.3, p = 0.02). With plain replay, the hippocampal memory matches a class-balanced ER buffer to within a point. Across 200 to 2,000 stored images the picture holds.
+2. **On clean streams it ties the strongest baseline, it does not beat it.** Seahorse + DER++ vs DER++: split MNIST 90.9 vs 90.5, split Fashion-MNIST 79.5 vs 79.1, sequential MNIST on an LSTM 90.9 vs 89.6 (none significant), permuted MNIST 89.3 vs 89.1 (+0.3, p = 0.02). With plain replay, the hippocampal memory matches a class-balanced ER buffer to within a point. Across 200 to 2,000 stored images the picture holds.
 3. **Which memories to forget is the whole question, and the two obvious answers each fail somewhere.** Forgetting the *weakest* traces (the ones the network keeps getting wrong) costs 1.6 to 5 points on clean streams, because it throws away the hard but correct examples. Forgetting the most *consolidated* traces (the ones the network already knows, the way memories leave the hippocampus once the neocortex has them) is fine on clean streams but collapses to 54% under label noise, because the memory fills up with mislabelled images. The rule picked on validation data does both: it forgets a trace once it has failed recall three times running, and otherwise forgets the most consolidated one.
 4. **What did not work: the spaced-repetition replay schedule.** Replaying the traces closest to being forgotten (Ebbinghaus-style) made no measurable difference in any benchmark (removing it changes accuracy by +0.1 to +0.7 points, never significant). Reinforcement matters only because it feeds the forgetting rule: take it away and the noisy-stream gain disappears (-11.2 points).
-5. **On real human label noise the direction holds, but the evidence is weaker.** On split CIFAR-10 trained with CIFAR-10N's human annotations, Seahorse + DER++ beats DER++ by 4.9 points when one annotator's labels are used (17% wrong; 41.7% vs 36.7%) and by 4.6 points on the worst label set (40% wrong; 36.2% vs 31.7%), on 4 of 5 seeds each, but neither gap is significant at the 5% level (p = 0.09 and 0.07). With fewer wrong labels (0% and 9%) the two tie. Plain Seahorse shows no clear gain over ER on CIFAR-10N.
+5. **On real human label noise the gain holds, smaller.** On split CIFAR-10 trained with CIFAR-10N's human annotations, Seahorse + DER++ beats DER++ by 3.7 points both when one annotator's labels are used (17% wrong; 41.2% vs 37.5%, p = 0.048) and on the worst label set (40% wrong; 35.1% vs 31.4%, p = 0.012), on 7 and 8 of 10 paired seeds. Only the worst-label result survives a Holm correction for the four label sets. With 9% wrong labels the gap is +2.3 (p = 0.10) and on the original labels the two tie. Plain Seahorse shows no clear gain over ER on CIFAR-10N.
 6. **Against plain recurrent networks the gap is large, as expected.** An LSTM that reads MNIST row by row and learns five tasks in sequence ends at 19.8% (it remembers only the last task); with the hippocampal memory it ends at 89.3 to 90.9%. Online EWC does not help in the class-incremental setting (20.0%), in line with published results.
 
 All numbers come from code in this repo: 13 methods x 5 benchmarks x 5 seeds, settings chosen on a held-out validation split with separate seeds, test sets touched once. See [Limitations](#limitations-and-where-it-breaks).
@@ -75,8 +75,8 @@ Final accuracy is the mean test accuracy over all tasks after the last one. Forg
 | ER (reservoir) | 70.8 [64.1, 77.5] | 26.0 [21.3, 30.8] |  | -6.5 (p=0.087) |
 | ER (balanced) | 72.0 [70.1, 73.9] | 25.0 [18.1, 31.9] | +1.2 (p=0.624) | -5.3 (p=0.017) |
 | DER++ | 77.3 [74.4, 80.1] | 21.5 [17.9, 25.0] | +6.5 (p=0.087) |  |
-| **Hippocampal replay (ours)** | 84.9 [83.4, 86.3] | 10.0 [6.5, 13.5] | +14.1 (p=0.002) | +7.6 (p=0.004) |
-| **Hippocampal DER++ (ours)** | 89.6 [87.5, 91.6] | 7.2 [4.5, 9.8] | +18.8 (p=0.001) | +12.3 (p=0.002) |
+| **Seahorse** | 84.9 [83.4, 86.3] | 10.0 [6.5, 13.5] | +14.1 (p=0.002) | +7.6 (p=0.004) |
+| **Seahorse + DER++** | 89.6 [87.5, 91.6] | 7.2 [4.5, 9.8] | +18.8 (p=0.001) | +12.3 (p=0.002) |
 | Joint (upper bound) | 90.0 [84.2, 95.8] |  |  |  |
 ### 2. Clean benchmarks
 
@@ -89,8 +89,8 @@ Final accuracy is the mean test accuracy over all tasks after the last one. Forg
 | ER (reservoir) | 85.1 [83.3, 87.0] | 15.8 [13.8, 17.8] |  | -5.4 (p=0.000) |
 | ER (balanced) | 86.3 [84.3, 88.2] | 14.2 [11.9, 16.5] | +1.1 (p=0.031) | -4.2 (p=0.001) |
 | DER++ | 90.5 [89.3, 91.7] | 8.7 [7.5, 9.8] | +5.4 (p=0.000) |  |
-| **Hippocampal replay (ours)** | 86.3 [84.6, 88.0] | 14.0 [12.4, 15.7] | +1.2 (p=0.023) | -4.2 (p=0.000) |
-| **Hippocampal DER++ (ours)** | 90.9 [89.8, 91.9] | 8.3 [7.1, 9.4] | +5.7 (p=0.000) | +0.3 (p=0.271) |
+| **Seahorse** | 86.3 [84.6, 88.0] | 14.0 [12.4, 15.7] | +1.2 (p=0.023) | -4.2 (p=0.000) |
+| **Seahorse + DER++** | 90.9 [89.8, 91.9] | 8.3 [7.1, 9.4] | +5.7 (p=0.000) | +0.3 (p=0.271) |
 | Joint (upper bound) | 93.5 [93.0, 94.0] |  |  |  |
 **Split Fashion-MNIST**
 
@@ -101,8 +101,8 @@ Final accuracy is the mean test accuracy over all tasks after the last one. Forg
 | ER (reservoir) | 76.5 [74.3, 78.7] | 24.7 [21.9, 27.6] |  | -2.6 (p=0.044) |
 | ER (balanced) | 76.7 [75.0, 78.4] | 24.6 [21.8, 27.4] | +0.2 (p=0.847) | -2.4 (p=0.059) |
 | DER++ | 79.1 [77.2, 81.0] | 19.8 [17.4, 22.1] | +2.6 (p=0.044) |  |
-| **Hippocampal replay (ours)** | 77.5 [76.9, 78.1] | 24.0 [22.8, 25.1] | +1.0 (p=0.292) | -1.6 (p=0.044) |
-| **Hippocampal DER++ (ours)** | 79.5 [78.4, 80.6] | 18.9 [16.3, 21.5] | +3.0 (p=0.006) | +0.4 (p=0.398) |
+| **Seahorse** | 77.5 [76.9, 78.1] | 24.0 [22.8, 25.1] | +1.0 (p=0.292) | -1.6 (p=0.044) |
+| **Seahorse + DER++** | 79.5 [78.4, 80.6] | 18.9 [16.3, 21.5] | +3.0 (p=0.006) | +0.4 (p=0.398) |
 | Joint (upper bound) | 81.8 [79.7, 84.0] |  |  |  |
 **Permuted MNIST (10 tasks)**
 
@@ -113,8 +113,8 @@ Final accuracy is the mean test accuracy over all tasks after the last one. Forg
 | ER (reservoir) | 86.5 [86.2, 86.8] | 4.5 [4.2, 4.8] |  | -2.6 (p=0.000) |
 | ER (balanced) | 85.7 [84.6, 86.8] | 5.3 [4.0, 6.5] | -0.8 (p=0.093) | -3.3 (p=0.001) |
 | DER++ | 89.1 [88.9, 89.2] | 2.1 [2.0, 2.2] | +2.6 (p=0.000) |  |
-| **Hippocampal replay (ours)** | 86.5 [86.2, 86.9] | 4.6 [4.3, 4.9] | +0.1 (p=0.508) | -2.5 (p=0.000) |
-| **Hippocampal DER++ (ours)** | 89.3 [89.1, 89.5] | 1.6 [1.5, 1.8] | +2.9 (p=0.000) | +0.3 (p=0.019) |
+| **Seahorse** | 86.5 [86.2, 86.9] | 4.6 [4.3, 4.9] | +0.1 (p=0.508) | -2.5 (p=0.000) |
+| **Seahorse + DER++** | 89.3 [89.1, 89.5] | 1.6 [1.5, 1.8] | +2.9 (p=0.000) | +0.3 (p=0.019) |
 | Joint (upper bound) | 88.1 [87.3, 88.9] |  |  |  |
 On permuted MNIST the replay methods finish above joint training, because in a single pass they make two gradient updates per step (new and replayed data) against joint training's one.
 
@@ -127,8 +127,8 @@ On permuted MNIST the replay methods finish above joint training, because in a s
 | ER (reservoir) | 89.3 [88.1, 90.6] | 10.9 [9.2, 12.6] |  | -0.3 (p=0.467) |
 | ER (balanced) | 88.7 [86.6, 90.7] | 11.1 [8.1, 14.2] | -0.6 (p=0.438) | -0.9 (p=0.312) |
 | DER++ | 89.6 [87.8, 91.4] | 10.8 [8.2, 13.5] | +0.3 (p=0.467) |  |
-| **Hippocampal replay (ours)** | 89.3 [87.8, 90.8] | 10.8 [9.4, 12.3] | -0.1 (p=0.954) | -0.4 (p=0.737) |
-| **Hippocampal DER++ (ours)** | 90.9 [89.1, 92.7] | 9.0 [6.7, 11.3] | +1.6 (p=0.141) | +1.3 (p=0.227) |
+| **Seahorse** | 89.3 [87.8, 90.8] | 10.8 [9.4, 12.3] | -0.1 (p=0.954) | -0.4 (p=0.737) |
+| **Seahorse + DER++** | 90.9 [89.1, 92.7] | 9.0 [6.7, 11.3] | +1.6 (p=0.141) | +1.3 (p=0.227) |
 | Joint (upper bound) | 95.6 [95.3, 95.9] |  |  |  |
 ![Final accuracy on all five benchmarks](figures/benchmarks.png)
 
@@ -157,8 +157,8 @@ The spaced-repetition schedule never matters. On clean streams no single mechani
 | ER (reservoir) | 85.1 [83.3, 87.0] | 82.7 [80.6, 84.7] | 70.8 [64.1, 77.5] | 44.6 [40.1, 49.0] |
 | ER (balanced) | 86.3 [84.3, 88.2] | 83.8 [81.2, 86.3] | 72.0 [70.1, 73.9] | 40.6 [37.7, 43.4] |
 | DER++ | 90.5 [89.3, 91.7] | 89.1 [88.6, 89.6] | 77.3 [74.4, 80.1] | 45.9 [40.9, 51.0] |
-| Hippocampal replay (ours) | 86.3 [84.6, 88.0] | 86.7 [85.2, 88.2] | 84.9 [83.4, 86.3] | 44.1 [26.2, 61.9] |
-| Hippocampal DER++ (ours) | 90.9 [89.8, 91.9] | 90.4 [89.7, 91.1] | 89.6 [87.5, 91.6] | 44.8 [39.8, 49.8] |
+| Seahorse | 86.3 [84.6, 88.0] | 86.7 [85.2, 88.2] | 84.9 [83.4, 86.3] | 44.1 [26.2, 61.9] |
+| Seahorse + DER++ | 90.9 [89.8, 91.9] | 90.4 [89.7, 91.1] | 89.6 [87.5, 91.6] | 44.8 [39.8, 49.8] |
 At 50% noise the labels inside each task carry no information about which of its two classes an image belongs to, so no method can learn the tasks and all of them end near 45%. The hippocampal memory has nothing to filter there and its runs vary widely.
 
 **Memory size, split MNIST**
@@ -168,8 +168,8 @@ At 50% noise the labels inside each task carry no information about which of its
 | ER (reservoir) | 76.9 [73.9, 80.0] | 85.1 [83.3, 87.0] | 88.5 [87.4, 89.5] | 90.6 [89.1, 92.1] |
 | ER (balanced) | 78.5 [75.3, 81.6] | 86.3 [84.3, 88.2] | 87.7 [85.5, 89.9] | 90.8 [89.5, 92.0] |
 | DER++ | 86.4 [85.3, 87.4] | 90.5 [89.3, 91.7] | 91.9 [91.2, 92.7] | 92.9 [92.4, 93.4] |
-| Hippocampal replay (ours) | 79.2 [76.6, 81.9] | 86.3 [84.6, 88.0] | 89.2 [88.3, 90.1] | 91.0 [89.6, 92.3] |
-| Hippocampal DER++ (ours) | 86.9 [85.7, 88.1] | 90.9 [89.8, 91.9] | 91.9 [91.0, 92.8] | 92.6 [91.7, 93.6] |
+| Seahorse | 79.2 [76.6, 81.9] | 86.3 [84.6, 88.0] | 89.2 [88.3, 90.1] | 91.0 [89.6, 92.3] |
+| Seahorse + DER++ | 86.9 [85.7, 88.1] | 90.9 [89.8, 91.9] | 91.9 [91.0, 92.8] | 92.6 [91.7, 93.6] |
 **Memory size, split Fashion-MNIST**
 
 | Method | 200 traces | 500 traces | 1000 traces | 2000 traces |
@@ -177,38 +177,38 @@ At 50% noise the labels inside each task carry no information about which of its
 | ER (reservoir) | 72.7 [71.1, 74.4] | 76.5 [74.3, 78.7] | 79.7 [78.4, 81.0] | 80.7 [79.8, 81.7] |
 | ER (balanced) | 73.8 [72.9, 74.6] | 76.7 [75.0, 78.4] | 79.1 [77.0, 81.2] | 80.8 [79.6, 82.0] |
 | DER++ | 76.9 [75.7, 78.1] | 79.1 [77.2, 81.0] | 81.0 [79.9, 82.0] | 81.7 [80.7, 82.7] |
-| Hippocampal replay (ours) | 73.0 [71.0, 75.0] | 77.5 [76.9, 78.1] | 79.1 [78.5, 79.7] | 79.9 [79.3, 80.6] |
-| Hippocampal DER++ (ours) | 76.0 [74.2, 77.8] | 79.5 [78.4, 80.6] | 80.8 [80.1, 81.5] | 81.7 [80.4, 82.9] |
+| Seahorse | 73.0 [71.0, 75.0] | 77.5 [76.9, 78.1] | 79.1 [78.5, 79.7] | 79.9 [79.3, 80.6] |
+| Seahorse + DER++ | 76.0 [74.2, 77.8] | 79.5 [78.4, 80.6] | 80.8 [80.1, 81.5] | 81.7 [80.4, 82.9] |
 ![Memory size sweep](figures/buffer_sweep.png)
 
 ![Forgetting curve of the first task](figures/forgetting_curves.png)
 
 ### 5. Real human label noise: CIFAR-10N
 
-The noise above is synthetic. CIFAR-10N (Wei et al., 2022) re-labelled the CIFAR-10 training set with human annotators on Amazon Mechanical Turk, so its mistakes are the ones people actually make rather than random flips. Split CIFAR-10: five tasks of two classes, each task holding the images whose *annotated* label is in its pair, so a mislabelled image can belong to a class from another task. Test labels are CIFAR-10's own. A 4-layer CNN (0.6 M parameters), one pass, 1,000 stored images. The Seahorse settings are the ones tuned on MNIST validation data, used unchanged. DER++ and Seahorse + DER++ have 5 seeds, the rest 3.
+The noise above is synthetic. CIFAR-10N (Wei et al., 2022) re-labelled the CIFAR-10 training set with human annotators on Amazon Mechanical Turk, so its mistakes are the ones people actually make rather than random flips. Split CIFAR-10: five tasks of two classes, each task holding the images whose *annotated* label is in its pair, so a mislabelled image can belong to a class from another task. Test labels are CIFAR-10's own. A 4-layer CNN (0.6 M parameters), one pass, 1,000 stored images. The Seahorse settings are the ones tuned on MNIST validation data, used unchanged. DER++ and Seahorse + DER++ have 10 seeds, the rest 3.
 
-| Labels (share wrong) | Fine-tuning | ER (reservoir) | DER++ | Hippocampal replay | Hippocampal DER++ | Joint (upper bound) |
+| Labels (share wrong) | Fine-tuning | ER (reservoir) | DER++ | Seahorse | Seahorse + DER++ | Joint (upper bound) |
 |---|---:|---:|---:|---:|---:|---:|
-| Original labels (0%) | 14.4 [12.0, 16.8] | 34.2 [27.6, 40.8] | 44.3 [41.6, 47.0] | 41.3 [28.6, 54.0] | 45.3 [42.0, 48.5] | 49.4 [45.0, 53.8] |
-| Aggregate (3 annotators) (9%) | 15.5 [14.4, 16.6] | 35.9 [27.4, 44.3] | 41.8 [37.2, 46.4] | 37.9 [30.8, 44.9] | 42.9 [40.0, 45.7] | 49.3 [43.8, 54.7] |
-| One annotator (17%) | 13.1 [6.2, 20.0] | 31.3 [23.7, 38.9] | 36.7 [29.0, 44.5] | 33.6 [32.0, 35.3] | 41.7 [39.3, 44.1] | 47.1 [44.4, 49.8] |
-| Worst of 3 annotators (40%) | 10.8 [7.2, 14.4] | 29.0 [11.7, 46.4] | 31.7 [26.8, 36.6] | 29.3 [21.0, 37.7] | 36.2 [34.2, 38.3] | 42.6 [34.3, 50.8] |
+| Original labels (0%) | 14.4 [12.0, 16.8] | 34.2 [27.6, 40.8] | 44.4 [42.7, 46.0] | 41.3 [28.6, 54.0] | 44.6 [42.3, 47.0] | 49.4 [45.0, 53.8] |
+| Aggregate (3 annotators) (9%) | 15.5 [14.4, 16.6] | 35.9 [27.4, 44.3] | 40.3 [37.2, 43.5] | 37.9 [30.8, 44.9] | 42.6 [40.0, 45.2] | 49.3 [43.8, 54.7] |
+| One annotator (17%) | 13.1 [6.2, 20.0] | 31.3 [23.7, 38.9] | 37.5 [33.7, 41.2] | 33.6 [32.0, 35.3] | 41.2 [39.8, 42.5] | 47.1 [44.4, 49.8] |
+| Worst of 3 annotators (40%) | 10.8 [7.2, 14.4] | 29.0 [11.7, 46.4] | 31.4 [29.3, 33.4] | 29.3 [21.0, 37.7] | 35.1 [32.6, 37.7] | 42.6 [34.3, 50.8] |
 
 | Labels | Seahorse + DER++ minus DER++ (pts) | Seahorse minus ER (pts) |
 |---|---:|---:|
-| Original labels (0%) | +1.0 (p=0.53, better on 4/5 seeds) | +7.1 (p=0.05) |
-| Aggregate (3 annotators) (9%) | +1.1 (p=0.56, better on 3/5 seeds) | +2.0 (p=0.32) |
-| One annotator (17%) | +4.9 (p=0.09, better on 4/5 seeds) | +2.4 (p=0.38) |
-| Worst of 3 annotators (40%) | +4.6 (p=0.07, better on 4/5 seeds) | +0.3 (p=0.94) |
+| Original labels (0%) | +0.2 (p=0.848, better on 7/10 seeds) | +7.1 (p=0.047) |
+| Aggregate (3 annotators) (9%) | +2.3 (p=0.099, better on 7/10 seeds) | +2.0 (p=0.316) |
+| One annotator (17%) | +3.7 (p=0.048, better on 7/10 seeds) | +2.4 (p=0.384) |
+| Worst of 3 annotators (40%) | +3.7 (p=0.012, better on 8/10 seeds) | +0.3 (p=0.943) |
 
 ![CIFAR-10N results](figures/cifar10n.png)
 
-The pattern matches the MNIST study: the gain over DER++ appears as the share of wrong labels grows and disappears on clean labels. It is smaller and noisier here. Single-pass training of a CNN on CIFAR-10 is unstable from seed to seed (DER++ ranges from 28% to 41% with one annotator's labels), and with 5 seeds a 4 to 5 point gain is suggestive, not established. On the noisy label sets Seahorse + DER++ also varies far less across seeds than DER++ (34% to 38% against 28% to 38% on the worst set). Reproduce with `make cifar10n` (about 1.5 hours on 4 CPU cores).
+The pattern matches the MNIST study: the gain over DER++ appears as the share of wrong labels grows and disappears on the original labels. It is smaller than with synthetic noise. Single-pass training of a CNN on CIFAR-10 varies a lot from seed to seed, which is why 10 seeds were needed: with the first 5 seeds the gaps were 4.6 to 4.9 points but not significant (p = 0.07 to 0.09); the 5 added seeds brought them to 3.7 points with p = 0.048 and 0.012. Seahorse + DER++ also varies less across seeds than DER++ with 9% and 17% wrong labels, though not on the worst set. Reproduce with `make cifar10n` (about 3 hours on 4 CPU cores).
 
 ## Limitations and where it breaks
 
 - **No gain on clean data.** On every clean benchmark the hippocampal memory ties the matched baseline. Its value is robustness to a noisy stream, not higher accuracy in general.
-- **Small benchmarks.** MNIST-scale data, CIFAR-10 and small networks, chosen so that everything runs on a laptop CPU. On CIFAR-10N the gain over DER++ is not statistically significant with 5 seeds; whether it holds on CIFAR-100N or with a ResNet and several passes is untested.
+- **Small benchmarks.** MNIST-scale data, CIFAR-10 and small networks, chosen so that everything runs on a laptop CPU. On CIFAR-10N the gain over DER++ is significant on the worst label set with 10 seeds and borderline with one annotator's labels; whether it holds on CIFAR-100N or with a ResNet and several passes is being tested.
 - **Structured noise is harder.** On MNIST the noise is symmetric within each task. Real label noise is structured (similar classes confused more), and on CIFAR-10N the gain is smaller, plausibly because a plausible wrong label is easier for the network to fit and so fails recall less often.
 - **Not compared with purpose-built noisy-stream methods** (SPR, CNLL), which use self-supervised training and are heavier. The claim is only against replay baselines at matched memory and compute.
 - **Online EWC was tuned on clean split MNIST** and becomes unstable on the noisy stream (9.4%). It does not change any conclusion, since EWC fails in the class-incremental setting anyway.
@@ -219,13 +219,13 @@ The pattern matches the MNIST study: the gain over DER++ appears as the share of
 
 ```bash
 pip install -r requirements.txt   # or the exact versions in requirements-lock.txt
-make test       # 18 unit tests, ~10 s
+make test       # 21 unit tests (one needs the CIFAR data), ~15 s
 make synthetic  # 1-minute end-to-end dry run on synthetic images, no download
 make data       # MNIST + Fashion-MNIST, ~41 MB, checksummed
 make tune       # settings picked on validation data (~4 min on 4 CPU cores)
 make run        # all experiments (~35 min on 4 CPU cores)
 make diagnose summary figures
-make cifar10n    # real human label noise on CIFAR-10N (~1.5 h, downloads CIFAR-10, 163 MB)
+make cifar10n    # real human label noise on CIFAR-10N (~3 h on 4 cores, downloads CIFAR-10, 163 MB)
 ```
 
 Set `SEAHORSE_DATA` to keep the data elsewhere and `SEAHORSE_WORKERS` to change the number of parallel runs. Raw per-run results (accuracy matrices, forgetting curves, memory contents) are in [`results/raw`](results/raw).

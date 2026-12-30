@@ -27,11 +27,11 @@ figures:
 	$(PY) scripts/make_figures.py
 	$(PY) scripts/make_headline.py
 
-paper:             ## research note -> paper/research_note.pdf (needs pandoc + LibreOffice)
-	cd paper && pandoc research_note.md -o research_note.docx --resource-path=.:.. && \
-	soffice --headless --convert-to pdf research_note.docx >/dev/null
+paper:             ## research note -> paper/research_note.pdf (needs pandoc + a LaTeX install)
+	cd paper && pandoc research_note.md -o research_note.pdf --pdf-engine=pdflatex -V documentclass=article \
+	  -V fontsize=11pt -V geometry:margin=1in -N --columns=200 --include-in-header latex-header.tex --resource-path=.:..
 
-cifar10n:          ## real human label noise: split CIFAR-10 on CIFAR-10N labels (~1.5 h on 4 cores)
+cifar10n:          ## real human label noise: split CIFAR-10 on CIFAR-10N labels (~3 h on 4 cores)
 	$(PY) scripts/download_data.py --cifar
 	$(PY) scripts/run_cifar10n.py
 	$(PY) scripts/summarize_cifar10n.py

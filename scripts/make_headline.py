@@ -21,7 +21,7 @@ for m in REPLAY:
 ax.set_xticks([0, 10, 30, 50])
 ax.set_xlabel("training labels flipped within each task, %")
 ax.set_ylabel("final accuracy over all 10 digits, %")
-ax.set_title("Accuracy after all five tasks", loc="left")
+ax.set_title("(a)", loc="left")
 ax.legend(fontsize=8.5, loc="lower left")
 
 ax = axes[1]
@@ -36,11 +36,7 @@ ax.text(40, 31.2, "30% of the stream is mislabelled", color=TEXT2, fontsize=8)
 ax.set_ylim(0, 40)
 ax.set_xlabel("training step")
 ax.set_ylabel("mislabelled images in the memory, %")
-ax.set_title("What the memory holds at 30% noise", loc="left")
+ax.set_title("(b)", loc="left")
 ax.legend(fontsize=8.5, loc="lower right")
 
-fig.suptitle(
-    "Forgetting the memories that never consolidate keeps a continual learner accurate on a noisy stream\n"
-    "Split MNIST, class-incremental, 500 stored images, one pass; band = 95% CI over 5 seeds (right: range over seeds)",
-    x=0.01, ha="left", fontsize=10.5, color=TEXT, y=1.04)
 save(fig, FIGURES / "headline.png")

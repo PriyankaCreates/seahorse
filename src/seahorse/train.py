@@ -12,7 +12,7 @@ from .models import make_model
 
 # Per-benchmark optimiser settings (fixed before any results were looked at).
 OPTIM = {"flat": dict(lr=0.05, optimizer="sgd"), "rows": dict(lr=1e-3, optimizer="adam"),
-         "image": dict(lr=0.03, optimizer="sgd")}
+         "image": dict(lr=0.03, optimizer="sgd"), "image-resnet": dict(lr=0.03, optimizer="sgd")}
 
 
 @torch.no_grad()
@@ -25,7 +25,7 @@ def accuracy(model, x, y, batch=2000):
 
 
 def run(bench: Benchmark, method: str, seed: int, *, buffer=500, batch=32, replay_batch=32, epochs=1,
-        probe_every=50, probe_size=500, ewc_lambda=100.0, hippo_params=None):
+        probe_every=50, probe_size=500, ewc_lambda=100.0, hippo_params=None, backbone=None):
     """Train on the task stream; return the accuracy matrix and a fine-grained forgetting curve.
 
     ``acc[i, j]`` is test accuracy on task j after training on task i. The forgetting curve
@@ -34,9 +34,9 @@ def run(bench: Benchmark, method: str, seed: int, *, buffer=500, batch=32, repla
     torch.manual_seed(seed)
     np.random.seed(seed)
     t0 = time.time()
-    model = make_model(bench.input_kind, bench.n_classes)
+    model = make_model(backbone or bench.input_kind, bench.n_classes)
     x_shape = tuple(bench.tasks[0].train_x.shape[1:])
-    opt = OPTIM[bench.input_kind]
+    opt = OPTIM[backbone or bench.input_kind]
     g = torch.Generator().manual_seed(seed)
     T = len(bench.tasks)
     acc = np.full((T, T), np.nan)
@@ -56,7 +56,7 @@ def run(bench: Benchmark, method: str, seed: int, *, buffer=500, batch=32, repla
         return dict(acc=acc, curve=np.zeros((0, 2)), seconds=time.time() - t0, extra={})
 
     learner = build_learner(method, model, x_shape, buffer=buffer, replay_batch=replay_batch, seed=seed,
-                            ewc_lambda=ewc_lambda, hippo_params=hippo_params, **opt)
+                            ewc_lambda=ewc_lambda, hippo_params=hippo_params, n_classes=bench.n_classes, **opt)
     step = 0
     composition = []
     for ti, task in enumerate(bench.tasks):
@@ -65,7 +65,8 @@ def run(bench: Benchmark, method: str, seed: int, *, buffer=500, batch=32, repla
             perm = torch.randperm(len(task.train_y), generator=g)
             for i in range(0, len(perm), batch):
                 b = perm[i:i + batch]
-                learner.observe(task.train_x[b], task.train_y[b], ti, step, groups=groups_all[b.numpy()])
+                noisy = None if task.train_clean_y is None else (task.train_y[b] != task.train_clean_y[b]).numpy()
+                learner.observe(task.train_x[b], task.train_y[b], ti, step, groups=groups_all[b.numpy()], noisy=noisy)
                 step += 1
                 if step % probe_every == 0:
                     curve.append((step, accuracy(model, probe_x, probe_y)))
@@ -78,7 +79,12 @@ def run(bench: Benchmark, method: str, seed: int, *, buffer=500, batch=32, repla
     extra = {}
     if learner.uses_memory:
         mem = learner.mem
+        stream_noise = [float((t.train_y != t.train_clean_y).float().mean()) for t in bench.tasks
+                        if t.train_clean_y is not None]
         extra = dict(composition=composition, evicted=mem.n_evicted,
+                     evictions=[[r, n, c] for (r, n), c in mem.evictions.items()],
+                     final_noisy_share=float(mem.noisy[: mem.size].mean()) if mem.size else 0.0,
+                     stream_noise_rate=float(np.mean(stream_noise)) if stream_noise else 0.0,
                      final_stability=mem.stability[: mem.size].tolist(),
                      final_task=mem.task[: mem.size].tolist(),
                      reviews=mem.reviews[: mem.size].tolist(),

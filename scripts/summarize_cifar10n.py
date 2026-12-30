@@ -56,7 +56,7 @@ def main():
         k = key[ls]
         d1, p1 = k["hippo++_vs_der++"]
         d2, p2 = k["hippo_vs_er"]
-        diff.append(f"| {name} ({pct:.0f}%) | {100 * d1:+.1f} (p={p1:.2f}, better on {k['wins_hippo++_over_der++']}/{k['n_seeds']} seeds) | {100 * d2:+.1f} (p={p2:.2f}) |")
+        diff.append(f"| {name} ({pct:.0f}%) | {100 * d1:+.1f} (p={p1:.3f}, better on {k['wins_hippo++_over_der++']}/{k['n_seeds']} seeds) | {100 * d2:+.1f} (p={p2:.3f}) |")
     (out / "cifar10n.md").write_text("\n".join(lines) + "\n" + "\n".join(diff) + "\n")
     (RESULTS / "key_numbers_cifar10n.json").write_text(json.dumps(key, indent=1, default=float))
     print((out / "cifar10n.md").read_text())
@@ -73,9 +73,7 @@ def main():
     ax.set_xticklabels(["0%\noriginal", "9%\naggregate", "17%\none annotator", "40%\nworst"], fontsize=8)
     ax.set_xlabel("share of training labels that human annotators got wrong (CIFAR-10N)")
     ax.set_ylabel("final accuracy over all 10 classes, %")
-    ax.set_title("Split CIFAR-10 with real human label noise", loc="left", pad=16)
-    ax.text(0.0, 1.01, "CNN, 1,000 stored images, one pass; band = 95% CI over 5 seeds (DER++ and Seahorse + DER++)",
-            transform=ax.transAxes, fontsize=7.5, color="#666666")
+
     ax.legend(fontsize=8)
     save(fig, FIGURES / "cifar10n.png")
 

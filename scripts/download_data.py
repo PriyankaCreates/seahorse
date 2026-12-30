@@ -1,7 +1,7 @@
 """Download MNIST and Fashion-MNIST (original gzipped IDX files, ~41 MB) and verify SHA-256.
 
     python scripts/download_data.py            # -> data/mnist/ and data/fashion/
-    python scripts/download_data.py --cifar    # also CIFAR-10 (binary, 163 MB) and CIFAR-10N labels
+    python scripts/download_data.py --cifar    # also CIFAR-10/100 (binary, 2 x 163 MB) and CIFAR-10N/100N labels
 """
 import _common  # noqa: F401
 import argparse
@@ -35,6 +35,10 @@ CIFAR = {
     # CIFAR-10N human annotations (Wei et al., ICLR 2022), from the authors' repository
     "cifar10n/CIFAR-10_human.pt": ("https://github.com/UCSC-REAL/cifar-10-100n/raw/main/data/CIFAR-10_human.pt",
                                    "873e69c39cb9b5e97fb6bae2d60bb59b38a5cbc31d2b868f7903dcb2b9dd2310"),
+    "cifar100/cifar-100-binary.tar.gz": ("https://www.cs.toronto.edu/~kriz/cifar-100-binary.tar.gz",
+                                         "58a81ae192c23a4be8b1804d68e518ed807d710a4eb253b1f2a199162a40d8ec"),
+    "cifar100n/CIFAR-100_human.pt": ("https://github.com/UCSC-REAL/cifar-10-100n/raw/main/data/CIFAR-100_human.pt",
+                                     "bd2d80409754d420292d622e15e25248ba21e37d27429efac49c8da723f44394"),
 }
 
 
@@ -69,9 +73,10 @@ def main():
     if a.cifar:
         for rel, (url, sha) in CIFAR.items():
             fetch(url, rel, sha)
-        if not (DATA_DIR / "cifar10" / "cifar-10-batches-bin").exists():
-            with tarfile.open(DATA_DIR / "cifar10" / "cifar-10-binary.tar.gz") as t:
-                t.extractall(DATA_DIR / "cifar10", filter="data")
+        for name, folder in [("cifar10", "cifar-10-batches-bin"), ("cifar100", "cifar-100-binary")]:
+            if not (DATA_DIR / name / folder).exists():
+                with tarfile.open(DATA_DIR / name / f"{name.replace('cifar', 'cifar-')}-binary.tar.gz") as t:
+                    t.extractall(DATA_DIR / name, filter="data")
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Label sets: clean (CIFAR-10's own labels), aggre (majority of 3 annotators, 9% wrong),
 random1 (one annotator, 17% wrong), worse (40% wrong). Small CNN, buffer 1,000 images,
-3 seeds (5 for DER++ and Seahorse + DER++). The hippocampal settings are the ones tuned on MNIST validation data, not retuned.
+3 seeds (10 for DER++ and Seahorse + DER++). The hippocampal settings are the ones tuned on MNIST validation data, not retuned.
 Each run is saved as it finishes (results/raw/cifar10n_runs/), so an interrupted
 run resumes where it stopped. Writes results/raw/cifar10n.json.gz.
 """
@@ -17,7 +17,7 @@ from _common import RESULTS, WORKERS, _job, load_json_gz, save_json_gz
 SEEDS = [0, 1, 2]
 LABEL_SETS = ["worse", "random1", "aggre", "clean"]
 METHODS = ["hippo++", "der++", "hippo", "er", "finetune", "joint"]
-EXTRA_SEEDS = [3, 4]                 # the headline pair (DER++ vs Seahorse + DER++) gets 5 seeds
+EXTRA_SEEDS = [3, 4, 5, 6, 7, 8, 9]  # the headline pair (DER++ vs Seahorse + DER++) gets 10 seeds
 EXTRA_METHODS = ["hippo++", "der++"]
 
 
