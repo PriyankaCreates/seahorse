@@ -42,3 +42,12 @@ def test_rnn_backbone_and_all_registered_methods_build():
     for m in METHODS:
         if m != "joint":
             build_learner(m, make_model("flat"), (784,), buffer=10)
+
+
+def test_purification_baselines_run_and_score_the_memory():
+    torch.set_num_threads(1)
+    b = make_benchmark("split-mnist-noise30:synthetic")
+    for m in ["spr-lite++", "cnll-lite++"]:
+        r = run(b, m, 0, buffer=100)
+        assert r["acc"][-1, -1] > 0.5, m
+        assert any(reason == "score" for reason, _, _ in r["extra"]["evictions"]), m

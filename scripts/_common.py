@@ -23,7 +23,7 @@ def _job(args):
     from seahorse.train import run
     bench_name, method, seed, kw, validation = args
     bench = make_benchmark(bench_name, validation=validation, seed=seed)
-    out = run(bench, method, seed, **kw)
+    out = run(bench, method, seed, **{k: v for k, v in kw.items() if k != "tag"})
     out["acc"] = np.asarray(out["acc"]).tolist()
     out["curve"] = np.asarray(out["curve"]).tolist()
     return dict(benchmark=bench_name, method=method, seed=seed, validation=validation,
@@ -50,3 +50,28 @@ def save_json_gz(obj, path: Path):
 def load_json_gz(path: Path):
     with gzip.open(path, "rt") as f:
         return json.load(f)
+
+
+def run_resumable(jobs, folder: Path, desc="", keep_curve=True):
+    """Run jobs in parallel, saving each result as soon as it finishes; skip jobs already saved.
+
+    Returns all results in the order of ``jobs``.
+    """
+    from concurrent.futures import as_completed
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def name(j):
+        extra = "".join(f"_{k}{v}" for k, v in sorted(j[3].items()) if k not in ("hippo_params",))
+        return f"{j[0]}_{j[1]}_s{j[2]}{extra}.json.gz".replace(":", "-")
+
+    todo = [j for j in jobs if not (folder / name(j)).exists()]
+    print(f"[{desc}] {len(jobs) - len(todo)} of {len(jobs)} runs already done", flush=True)
+    with ProcessPoolExecutor(max_workers=WORKERS) as ex:
+        futs = {ex.submit(_job, j): j for j in todo}
+        for i, f in enumerate(as_completed(futs), 1):
+            r = f.result()
+            if not keep_curve:
+                r["curve"] = []
+            save_json_gz(r, folder / name(futs[f]))
+            print(f"[{desc} {i}/{len(todo)}] {r['benchmark']:<24} {r['method']:<28} seed {r['seed']}  {r['seconds']:.0f}s", flush=True)
+    return [load_json_gz(folder / name(j)) for j in jobs]

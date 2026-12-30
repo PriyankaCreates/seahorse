@@ -25,7 +25,8 @@ class Learner:
         self.opt = (torch.optim.SGD(model.parameters(), lr=lr) if optimizer == "sgd"
                     else torch.optim.Adam(model.parameters(), lr=lr))
 
-    def observe(self, x, y, task: int, step: int, groups=None):
+    def observe(self, x, y, task: int, step: int, groups=None, noisy=None):
+        self._noisy = noisy  # analysis bookkeeping only: which examples are known to be mislabelled
         self.model.train()
         self.opt.zero_grad()
         loss = self.loss(x, y, task, step, groups)
@@ -110,8 +111,63 @@ class Replay(Learner):
                 mo2 = self.model(mx2)
                 loss = loss + self.alpha * F.mse_loss(mo2, mz2)
                 self.mem.update(idx2, (mo2.argmax(1) == my2).numpy(), step)
-        self.mem.add(x, y, out.detach(), task=task, step=step, groups=groups)
+        self.mem.add(x, y, out.detach(), task=task, step=step, groups=groups, noisy=getattr(self, "_noisy", None))
         return loss
+
+
+class PurifiedReplay(Replay):
+    """Buffer purification in the style of noise-robust continual learning methods.
+
+    Every ``purify_every`` steps each stored trace gets a keep-score and, when the store is full,
+    the lowest-scoring trace of the largest class is forgotten.
+
+    * ``score="centrality"``: the purification step of SPR (Kim et al., 2021): within each class,
+      eigenvector centrality of the cosine-similarity graph of the network's features, so traces
+      that look unlike the rest of their class are dropped. SPR computes these features with a
+      separately trained self-supervised network; here the continual learner's own penultimate
+      features are used, because self-supervised pre-training is out of reach on a CPU.
+    * ``score="loss"``: the small-loss selection that CNLL (Karim et al., 2022) uses to split its
+      buffer into clean and noisy parts: traces with the highest current loss are dropped. CNLL
+      also trains on the noisy part with semi-supervised learning, which is not reproduced here.
+    """
+
+    def __init__(self, model, memory, score="loss", purify_every=50, **kw):
+        super().__init__(model, memory, **kw)
+        self.score, self.purify_every = score, purify_every
+
+    @torch.no_grad()
+    def purify(self):
+        mem = self.mem
+        n = mem.size
+        if n == 0:
+            return
+        was = self.model.training
+        self.model.eval()
+        x, y = mem.x[:n], mem.y[:n]
+        if self.score == "loss":
+            losses = torch.cat([F.cross_entropy(self.model(x[i:i + 500]), y[i:i + 500], reduction="none")
+                                for i in range(0, n, 500)])
+            mem.scores[:n] = -losses.numpy()
+        else:
+            feats = torch.cat([self.model.embed(x[i:i + 500]) for i in range(0, n, 500)])
+            feats = F.normalize(feats, dim=1)
+            scores = np.zeros(n)
+            for c in torch.unique(y):
+                idx = torch.nonzero(y == c).flatten()
+                f = feats[idx]
+                sim = (f @ f.T).clamp(min=0)
+                v = torch.ones(len(idx)) / len(idx)
+                for _ in range(30):  # power iteration for the leading eigenvector
+                    v = sim @ v
+                    v = v / v.norm().clamp(min=1e-12)
+                scores[idx.numpy()] = (v / v.max().clamp(min=1e-12)).numpy()
+            mem.scores[:n] = scores
+        self.model.train(was)
+
+    def loss(self, x, y, task, step, groups):
+        if step % self.purify_every == 0:
+            self.purify()
+        return super().loss(x, y, task, step, groups)
 
 
 # ------------------------------------------------------------------------------------- registry
@@ -134,17 +190,24 @@ ABLATIONS = {
     "hippo-forget-weak": {"evict": "weak", "min_reviews": 0},
     "hippo-forget-consolidated": {"evict": "consolidated", "min_reviews": 0},
 }
+# The same ablations on top of DER++ (used for CIFAR-10N, where the DER++ variant is the one that helps)
+for _k in [k for k in ABLATIONS if k.startswith("hippo-")]:
+    ABLATIONS["hippo++" + _k[len("hippo"):]] = ABLATIONS[_k]
+PURIFIERS = {"spr-lite++": "centrality", "cnll-lite++": "loss"}
 DER_ALPHA = 0.3
-METHODS = ["finetune", "joint", "ewc", *BASELINES, *ABLATIONS]
+METHODS = ["finetune", "joint", "ewc", *BASELINES, *ABLATIONS, *PURIFIERS]
 
 LABELS = {
     "finetune": "Fine-tuning", "joint": "Joint (upper bound)", "ewc": "Online EWC", "er": "ER (reservoir)",
-    "er-balanced": "ER (balanced)", "der++": "DER++", "hippo": "Hippocampal replay (ours)",
-    "hippo++": "Hippocampal DER++ (ours)", "hippo-no-schedule": "without scheduled replay",
+    "er-balanced": "ER (balanced)", "der++": "DER++", "hippo": "Seahorse",
+    "hippo++": "Seahorse + DER++", "hippo-no-schedule": "without scheduled replay",
     "hippo-no-forgetting-rule": "without controlled forgetting", "hippo-no-reinforcement": "without reinforcement",
+    "spr-lite++": "SPR-style purification (DER++)", "cnll-lite++": "CNLL-style purification (DER++)",
     "hippo-forget-weak": "forget weakest traces only",
     "hippo-forget-consolidated": "forget consolidated traces only",
 }
+for _k in [k for k in LABELS if k.startswith("hippo-")]:
+    LABELS["hippo++" + _k[len("hippo"):]] = LABELS[_k] + " (on DER++)"
 
 
 def hippo_memory(method: str, hippo_params=None) -> dict:
@@ -155,18 +218,23 @@ def hippo_memory(method: str, hippo_params=None) -> dict:
 
 
 def build_learner(method: str, model, x_shape, *, buffer=500, replay_batch=32, seed=0, lr=0.05,
-                  optimizer="sgd", ewc_lambda=100.0, hippo_params=None):
+                  optimizer="sgd", ewc_lambda=100.0, hippo_params=None, n_classes=10):
     if method == "finetune":
         return FineTune(model, lr=lr, optimizer=optimizer)
     if method == "ewc":
         return EWC(model, lr=lr, optimizer=optimizer, lam=ewc_lambda)
+    if method in PURIFIERS:
+        mem = EpisodicMemory(buffer, x_shape, n_classes, policy="balanced", evict="score", sampling="uniform",
+                             reinforce=False, replay_batch=replay_batch, seed=seed)
+        return PurifiedReplay(model, mem, score=PURIFIERS[method], replay_batch=replay_batch, lr=lr,
+                              optimizer=optimizer, alpha=DER_ALPHA)
     if method in BASELINES:
         mem_kw = dict(BASELINES[method])
         alpha = DER_ALPHA if method == "der++" else 0.0
     elif method in ABLATIONS:
         mem_kw = hippo_memory(method, hippo_params)
-        alpha = DER_ALPHA if method == "hippo++" else 0.0
+        alpha = DER_ALPHA if method.startswith("hippo++") else 0.0
     else:
         raise ValueError(method)
-    mem = EpisodicMemory(buffer, x_shape, policy=mem_kw.pop("policy"), replay_batch=replay_batch, seed=seed, **mem_kw)
+    mem = EpisodicMemory(buffer, x_shape, n_classes, policy=mem_kw.pop("policy"), replay_batch=replay_batch, seed=seed, **mem_kw)
     return Replay(model, mem, replay_batch=replay_batch, lr=lr, optimizer=optimizer, alpha=alpha)

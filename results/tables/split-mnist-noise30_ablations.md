@@ -1,6 +1,6 @@
 | Method | Final accuracy (%) | Forgetting (pts) | vs full model |
 |---|---:|---:|---:|
-| **Hippocampal replay (ours)** | 84.9 [83.4, 86.3] | 10.0 [6.5, 13.5] |  |
+| **Seahorse** | 84.9 [83.4, 86.3] | 10.0 [6.5, 13.5] |  |
 | without scheduled replay | 85.3 [82.7, 88.0] | 9.9 [7.2, 12.6] | +0.5 (p=0.589) |
 | without reinforcement | 73.7 [68.6, 78.7] | 23.4 [17.5, 29.4] | -11.2 (p=0.001) |
 | without controlled forgetting | 70.1 [64.6, 75.6] | 24.3 [21.5, 27.1] | -14.7 (p=0.001) |

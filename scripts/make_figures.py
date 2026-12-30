@@ -31,7 +31,6 @@ def forgetting_curves():
     ax.set_ylim(0, 108)
     ax.set_xlabel("training step (one pass over the stream, 32 new images per step)")
     ax.set_ylabel("accuracy on task 1 (digits 0/1), %")
-    ax.set_title("Forgetting curve of the first task as later tasks arrive (split MNIST, mean of 5 seeds)", loc="left")
     ax.legend(ncol=3, fontsize=8, loc="lower left")
     save(fig, FIGURES / "forgetting_curves.png")
 
@@ -58,7 +57,6 @@ def benchmarks():
     ax.set_xticklabels(BENCH_SHORT.values())
     ax.set_ylabel("final average accuracy, %")
     ax.set_ylim(0, 100)
-    ax.set_title("Final accuracy over all tasks (buffer 500 traces; bars: 95% CI over 5 seeds; dashed: joint training)", loc="left")
     ax.legend(ncol=4, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.13))
     save(fig, FIGURES / "benchmarks.png")
 
@@ -84,7 +82,7 @@ def sweep(name, xcol, xlabel, title, out, ax=None):
 def buffer_sweeps():
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
     for ax, b in zip(axes, ["split-mnist", "split-fashion"]):
-        sweep(f"{b}_buffer_sweep.csv", "buffer", "memory size (stored images)", BENCH_SHORT[b].replace("\n", " "), None, ax)
+        sweep(f"{b}_buffer_sweep.csv", "buffer", "memory size (stored images)", "(a) Split MNIST" if b == "split-mnist" else "(b) Split Fashion-MNIST", None, ax)
         ax.set_xscale("log")
         ax.set_xticks([200, 500, 1000, 2000])
         ax.set_xticklabels(["200", "500", "1000", "2000"])
@@ -94,7 +92,7 @@ def buffer_sweeps():
 
 def noise():
     sweep("split-mnist_noise_sweep.csv", "noise", "training labels flipped within each task, %",
-          "Split MNIST with label noise", "noise_sweep.png")
+          "", "noise_sweep.png")
 
 
 def memory_diag():
@@ -114,7 +112,6 @@ def memory_diag():
     ax.set_ylim(0, 40)
     ax.set_xlabel("training step")
     ax.set_ylabel("mislabelled images in memory, %")
-    ax.set_title("What the memory keeps (30% label noise, 5 seeds)", loc="left")
     ax.legend(fontsize=8, loc="lower right")
     save(fig, FIGURES / "memory_contents.png")
 
@@ -135,7 +132,6 @@ def replay_spacing():
         ax.plot(np.arange(len(sm)) + k, 100 * sm, color=COLORS[m], label=LABELS[m])
     ax.set_xlabel("training step")
     ax.set_ylabel("share of replay spent on task 1, %")
-    ax.set_title("Where replay goes (split MNIST, 5 seeds)", loc="left")
     ax.legend(fontsize=8)
     save(fig, FIGURES / "replay_share.png")
 

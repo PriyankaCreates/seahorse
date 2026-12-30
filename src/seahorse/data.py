@@ -65,6 +65,7 @@ class Task:
     test_x: torch.Tensor
     test_y: torch.Tensor
     classes: tuple
+    train_clean_y: torch.Tensor | None = None  # true labels when train_y is noisy (analysis only)
 
 
 @dataclass
@@ -110,7 +111,8 @@ def split_benchmark(dataset="mnist", input_kind="flat", label_noise=0.0, validat
         if label_noise > 0:
             flip = torch.rand(len(y), generator=g) < label_noise
             y[flip] = cls[0] + cls[1] - y[flip]
-        tasks.append(Task(f"{cls[0]}/{cls[1]}", _shape(tx[m], input_kind), y, _shape(vx[mv], input_kind), vy[mv], cls))
+        tasks.append(Task(f"{cls[0]}/{cls[1]}", _shape(tx[m], input_kind), y, _shape(vx[mv], input_kind), vy[mv], cls,
+                          train_clean_y=ty[m].clone() if label_noise > 0 else None))
     tag = f"split-{dataset}" + ("-rows" if input_kind == "rows" else "") + (f"-noise{int(label_noise * 100)}" if label_noise else "")
     return Benchmark(tag, tasks, "class-il", input_kind)
 
@@ -136,6 +138,67 @@ def permuted_benchmark(dataset="mnist", n_tasks=10, n_train=10_000, validation=F
 
 def _shape(x, input_kind):
     return x.reshape(len(x), 784) if input_kind == "flat" else x.reshape(len(x), 28, 28)
+
+
+# ----------------------------------------------------------------------------- harder noise, longer streams
+# Class-dependent noise: each class is mistaken only for one similar class (Patrini et al., 2017 style).
+SIMILAR = {
+    "mnist": {2: 7, 7: 1, 3: 8, 5: 6, 6: 5},
+    "fashion": {0: 6, 6: 0, 2: 4, 4: 2, 7: 9, 9: 7},  # T-shirt/shirt, pullover/coat, sneaker/ankle boot
+}
+
+
+def asymmetric_benchmark(dataset="fashion", rate=0.3, validation=False, seed=0, root=None):
+    """Split benchmark where a share ``rate`` of each listed class is relabelled as its similar class.
+
+    As with CIFAR-10N, each task holds the images whose *given* label is in its class pair, so a
+    mislabelled image can sit in another task. Test labels are clean.
+    """
+    tx, ty, vx, vy = _images(dataset, validation, seed, root)
+    g = torch.Generator().manual_seed(40_000 + seed)
+    y = ty.clone()
+    for src, dst in SIMILAR[dataset].items():
+        idx = torch.nonzero(ty == src).flatten()
+        flip = idx[torch.rand(len(idx), generator=g) < rate]
+        y[flip] = dst
+    tasks = []
+    for t in range(5):
+        cls = (2 * t, 2 * t + 1)
+        m = (y == cls[0]) | (y == cls[1])
+        mv = (vy == cls[0]) | (vy == cls[1])
+        tasks.append(Task(f"{cls[0]}/{cls[1]}", _shape(tx[m], "flat"), y[m], _shape(vx[mv], "flat"), vy[mv], cls,
+                          train_clean_y=ty[m]))
+    return Benchmark(f"split-{dataset}-asym{int(round(rate * 100))}", tasks, "class-il", "flat")
+
+
+def recurring_benchmark(dataset="mnist", n_tasks=20, label_noise=0.0, validation=False, seed=0, root=None):
+    """A longer stream: ``n_tasks`` tasks of two classes each, drawn with repeats from a fixed
+    schedule, so classes come back after other classes. Each appearance brings a fresh share of
+    that class's training images. Every task is scored on the full 10-class test set, so the
+    final number is plain 10-class test accuracy. ``label_noise`` flips labels within the pair."""
+    tx, ty, vx, vy = _images(dataset, validation, seed, root)
+    sched = np.random.default_rng(0)  # the same schedule for every seed
+    pairs = [tuple(sorted(sched.choice(10, 2, replace=False).tolist())) for _ in range(n_tasks)]
+    counts = {c: sum(c in p for p in pairs) for c in range(10)}
+    g = torch.Generator().manual_seed(50_000 + seed)
+    pools = {c: torch.nonzero(ty == c).flatten()[torch.randperm(int((ty == c).sum()), generator=g)] for c in range(10)}
+    used = {c: 0 for c in range(10)}
+    tasks = []
+    for a, b in pairs:
+        idx = []
+        for c in (a, b):
+            n = len(pools[c]) // counts[c]
+            idx.append(pools[c][used[c]: used[c] + n])
+            used[c] += n
+        idx = torch.cat(idx)
+        y = ty[idx].clone()
+        if label_noise > 0:
+            flip = torch.rand(len(y), generator=g) < label_noise
+            y[flip] = a + b - y[flip]
+        tasks.append(Task(f"{a}/{b}", _shape(tx[idx], "flat"), y, _shape(vx, "flat"), vy, (a, b),
+                          train_clean_y=ty[idx].clone() if label_noise > 0 else None))
+    tag = f"recurring-{dataset}" + (f"-noise{int(round(label_noise * 100))}" if label_noise else "")
+    return Benchmark(tag, tasks, "class-il", "flat")
 
 
 # ----------------------------------------------------------------------------- CIFAR-10N
@@ -198,14 +261,61 @@ def cifar10n_benchmark(label_set="aggre", validation=False, seed=0, root=None):
         idx = torch.randperm(len(y), generator=g)
         n_val = len(y) // 10
         vx, vy = tx[idx[:n_val]], ty[idx[:n_val]]  # clean labels for scoring
-        tx, y = tx[idx[n_val:]], y[idx[n_val:]]
+        tx, y, ty = tx[idx[n_val:]], y[idx[n_val:]], ty[idx[n_val:]]
     tasks = []
     for t in range(5):
         cls = (2 * t, 2 * t + 1)
         m = (y == cls[0]) | (y == cls[1])
         mv = (vy == cls[0]) | (vy == cls[1])
-        tasks.append(Task(f"{cls[0]}/{cls[1]}", tx[m], y[m], vx[mv], vy[mv], cls))
+        tasks.append(Task(f"{cls[0]}/{cls[1]}", tx[m], y[m], vx[mv], vy[mv], cls, train_clean_y=ty[m]))
     return Benchmark(f"split-cifar10n-{label_set}", tasks, "class-il", "image")
+
+
+def load_cifar100(root: Path | None = None):
+    """CIFAR-100 from the official binary release (coarse label, fine label, 3072 pixels per record)."""
+    d = Path(root or DATA_DIR) / "cifar100" / "cifar-100-binary"
+
+    def read(p):
+        raw = np.fromfile(p, dtype=np.uint8).reshape(-1, 3074)
+        return raw[:, 2:].reshape(-1, 3, 32, 32), raw[:, 1].astype(np.int64)
+
+    tx, ty = read(d / "train.bin")
+    vx, vy = read(d / "test.bin")
+    mean = np.array((0.5071, 0.4865, 0.4409), np.float32)[None, :, None, None]
+    std = np.array((0.2673, 0.2564, 0.2762), np.float32)[None, :, None, None]
+    norm = lambda x: torch.from_numpy((x.astype(np.float32) / 255.0 - mean) / std)  # noqa: E731
+    return norm(tx), torch.from_numpy(ty), norm(vx), torch.from_numpy(vy)
+
+
+def load_cifar100n_labels(root: Path | None = None) -> dict:
+    """Human annotations for the CIFAR-100 training set (CIFAR-100N, Wei et al., 2022), loaded safely."""
+    from numpy._core.multiarray import _reconstruct
+    allowed = [(_reconstruct, "numpy.core.multiarray._reconstruct"), np.ndarray, np.dtype,
+               *[type(np.dtype(t)) for t in ("int64", "int32", "uint8")]]
+    with torch.serialization.safe_globals(allowed):
+        d = torch.load(Path(root or DATA_DIR) / "cifar100n" / "CIFAR-100_human.pt", weights_only=True)
+    return {k: np.asarray(v).astype(np.int64) for k, v in d.items()}
+
+
+def cifar100n_benchmark(label_set="noisy", validation=False, seed=0, root=None):
+    """Split CIFAR-100: ten tasks of ten fine classes, trained on CIFAR-100N human labels
+    (``noisy``, about 40% wrong) or the original labels (``clean``). Tasks by given label."""
+    key = "c100" + str(root)
+    if key not in _CIFAR_CACHE:
+        tx, ty, vx, vy = load_cifar100(root)
+        labels = load_cifar100n_labels(root)
+        if not np.array_equal(labels["clean_label"], ty.numpy()):
+            raise ValueError("CIFAR-100N labels are not aligned with the CIFAR-100 training set")
+        _CIFAR_CACHE[key] = (tx, ty, vx, vy, labels)
+    tx, ty, vx, vy, labels = _CIFAR_CACHE[key]
+    y = torch.from_numpy(labels["clean_label" if label_set == "clean" else "noisy_label"])
+    tasks = []
+    for t in range(10):
+        cls = tuple(range(10 * t, 10 * t + 10))
+        m = (y >= cls[0]) & (y <= cls[-1])
+        mv = (vy >= cls[0]) & (vy <= cls[-1])
+        tasks.append(Task(f"{cls[0]}-{cls[-1]}", tx[m], y[m], vx[mv], vy[mv], cls, train_clean_y=ty[m]))
+    return Benchmark(f"split-cifar100n-{label_set}", tasks, "class-il", "image", n_classes=100)
 
 
 def make_benchmark(name: str, validation=False, seed=0, root=None) -> Benchmark:
@@ -222,6 +332,15 @@ def make_benchmark(name: str, validation=False, seed=0, root=None) -> Benchmark:
     if base.startswith("split-mnist-noise"):
         noise = int(base.removeprefix("split-mnist-noise")) / 100
         return split_benchmark(dataset or "mnist", label_noise=noise, validation=validation, seed=seed, root=root)
+    if base.startswith("split-mnist-asym") or base.startswith("split-fashion-asym"):
+        ds, rate = base.split("-")[1], int(base.split("asym")[1]) / 100
+        return asymmetric_benchmark(ds, rate, validation=validation, seed=seed, root=root)
+    if base.startswith("recurring-"):
+        parts = base.split("-")
+        noise = int(parts[2].removeprefix("noise")) / 100 if len(parts) > 2 else 0.0
+        return recurring_benchmark(dataset or parts[1], label_noise=noise, validation=validation, seed=seed, root=root)
+    if base.startswith("split-cifar100n-"):
+        return cifar100n_benchmark(base.removeprefix("split-cifar100n-"), validation=validation, seed=seed, root=root)
     if base.startswith("split-cifar10n-"):
         return cifar10n_benchmark(base.removeprefix("split-cifar10n-"), validation=validation, seed=seed, root=root)
     if base == "permuted-mnist":

@@ -6,3 +6,10 @@ results/raw_quick/
 results/tuning_quick.json
 paper/*.docx
 results/raw/cifar10n_runs/
+results/raw/forgetting_runs/
+results/raw/cifar10n_ablation_runs/
+results/raw/harder_stream_runs/
+results/raw/sensitivity_runs/
+results/raw/cifar100n_runs/
+results/raw/purification_runs/
+results/raw/resnet_runs/

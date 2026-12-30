@@ -36,7 +36,7 @@ class EpisodicMemory:
                  min_reviews: int = 0, fail_streak: int = 3,
                  replay_batch: int = 32, seed: int = 0):
         assert policy in {"reservoir", "balanced"}
-        assert evict in {"random", "weak", "consolidated", "hybrid"}
+        assert evict in {"random", "weak", "consolidated", "hybrid", "score"}
         assert sampling in {"uniform", "retention"}
         self.capacity = capacity
         self.policy, self.evict, self.sampling, self.reinforce = policy, evict, sampling, reinforce
@@ -57,12 +57,19 @@ class EpisodicMemory:
         self.size = 0
         self.n_seen = 0
         self.n_evicted = 0
+        # Bookkeeping for analysis only (never read by the algorithm): whether each trace is
+        # known to be mislabelled, and why each forgotten trace was forgotten.
+        self.noisy = np.zeros(capacity, dtype=bool)
+        # External keep-scores (higher = keep), used only by evict="score" (purification baselines).
+        self.scores = np.full(capacity, np.inf)
+        self.evictions = {}
+        self._last_reason = "reservoir"
 
     def __len__(self):
         return self.size
 
     # ----------------------------------------------------------------------------- encoding
-    def add(self, x, y, z=None, *, task: int, step: int, groups=None):
+    def add(self, x, y, z=None, *, task: int, step: int, groups=None, noisy=None):
         """Offer a batch of new experiences to the store."""
         groups = y.numpy() if groups is None else np.asarray(groups)
         for i in range(len(y)):
@@ -74,8 +81,13 @@ class EpisodicMemory:
                 j = self.rng.integers(0, self.n_seen)
                 if j >= self.capacity:
                     continue
-                slot = j if self.policy == "reservoir" else self._victim()
+                if self.policy == "reservoir":
+                    slot, self._last_reason = j, "reservoir"
+                else:
+                    slot = self._victim()
                 self.n_evicted += 1
+                key = (self._last_reason, bool(self.noisy[slot]))
+                self.evictions[key] = self.evictions.get(key, 0) + 1
             self.x[slot] = x[i]
             self.y[slot] = y[i]
             if z is not None:
@@ -85,6 +97,8 @@ class EpisodicMemory:
             self.stability[slot] = self.s0
             self.last[slot] = step
             self.reviews[slot] = 0
+            self.noisy[slot] = bool(noisy[i]) if noisy is not None else False
+            self.scores[slot] = np.inf  # not yet judged by a purification baseline
 
     def _victim(self) -> int:
         g = self.group[: self.size]
@@ -92,11 +106,17 @@ class EpisodicMemory:
         largest = vals[counts == counts.max()]
         cand = np.flatnonzero(np.isin(g, largest))
         if self.evict == "random":
+            self._last_reason = "random"
             return int(self.rng.choice(cand))
+        if self.evict == "score":
+            sc = self.scores[cand] + self.rng.random(len(cand)) * 1e-9
+            self._last_reason = "score" if np.isfinite(sc).any() else "random"
+            return int(cand[np.argmin(sc)])
         if self.min_reviews > 0:
             # only judge traces that have been tested often enough; otherwise forget at random
             judged = cand[self.reviews[cand] >= self.min_reviews]
             if len(judged) == 0:
+                self._last_reason = "random"
                 return int(self.rng.choice(cand))
             cand = judged
         jitter = self.rng.random(len(cand)) * 1e-6  # break ties at random
@@ -107,8 +127,11 @@ class EpisodicMemory:
             # most consolidated trace, which the network no longer needs the store for.
             failing = self.stability[cand] <= self.s0 * self.lapse ** self.fail_streak + 1e-9
             if failing.any():
+                self._last_reason = "failing"
                 return int(cand[failing][np.argmin(s[failing])])
+            self._last_reason = "consolidated"
             return int(cand[np.argmax(s)])
+        self._last_reason = self.evict
         return int(cand[np.argmin(s)] if self.evict == "weak" else cand[np.argmax(s)])
 
     # ----------------------------------------------------------------------------- retrieval
