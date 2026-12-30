@@ -2,7 +2,7 @@
 
 *Hippocampus-inspired continual learning that forgets bad memories. (Hippocampus is Greek for seahorse, after the shape of the brain region.)*
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) ![Tests](https://img.shields.io/badge/tests-20%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST%20%7C%20CIFAR--10N-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/PriyankaCreates/seahorse/blob/main/notebooks/seahorse_demo.ipynb) ![Tests](https://img.shields.io/badge/tests-21%20passing-brightgreen) ![Data](https://img.shields.io/badge/data-MNIST%20%7C%20Fashion--MNIST%20%7C%20CIFAR--10N-blue) ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **A neural network with a hippocampus. A small episodic memory sits beside the network, gives every stored experience a memory strength that grows when the network recalls it and shrinks when it fails, and uses that strength to decide what to forget. I tested it against strong continual-learning baselines on five benchmarks plus real human label noise (CIFAR-10N), with ablations of every mechanism.**
 
@@ -168,8 +168,8 @@ At 50% noise the labels inside each task carry no information about which of its
 | ER (reservoir) | 76.9 [73.9, 80.0] | 85.1 [83.3, 87.0] | 88.5 [87.4, 89.5] | 90.6 [89.1, 92.1] |
 | ER (balanced) | 78.5 [75.3, 81.6] | 86.3 [84.3, 88.2] | 87.7 [85.5, 89.9] | 90.8 [89.5, 92.0] |
 | DER++ | 86.4 [85.3, 87.4] | 90.5 [89.3, 91.7] | 91.9 [91.2, 92.7] | 92.9 [92.4, 93.4] |
-| Seahorse | 79.2 [76.6, 81.9] | 86.3 [84.6, 88.0] | 89.2 [88.3, 90.1] | 91.0 [89.6, 92.3] |
-| Seahorse + DER++ | 86.9 [85.7, 88.1] | 90.9 [89.8, 91.9] | 91.9 [91.0, 92.8] | 92.6 [91.7, 93.6] |
+| Seahorse | 78.6 [75.7, 81.5] | 86.3 [84.6, 88.0] | 89.2 [88.3, 90.1] | 91.0 [89.6, 92.3] |
+| Seahorse + DER++ | 87.4 [86.4, 88.4] | 90.9 [89.8, 91.9] | 91.9 [91.0, 92.8] | 92.6 [91.7, 93.6] |
 **Memory size, split Fashion-MNIST**
 
 | Method | 200 traces | 500 traces | 1000 traces | 2000 traces |
@@ -177,8 +177,8 @@ At 50% noise the labels inside each task carry no information about which of its
 | ER (reservoir) | 72.7 [71.1, 74.4] | 76.5 [74.3, 78.7] | 79.7 [78.4, 81.0] | 80.7 [79.8, 81.7] |
 | ER (balanced) | 73.8 [72.9, 74.6] | 76.7 [75.0, 78.4] | 79.1 [77.0, 81.2] | 80.8 [79.6, 82.0] |
 | DER++ | 76.9 [75.7, 78.1] | 79.1 [77.2, 81.0] | 81.0 [79.9, 82.0] | 81.7 [80.7, 82.7] |
-| Seahorse | 73.0 [71.0, 75.0] | 77.5 [76.9, 78.1] | 79.1 [78.5, 79.7] | 79.9 [79.3, 80.6] |
-| Seahorse + DER++ | 76.0 [74.2, 77.8] | 79.5 [78.4, 80.6] | 80.8 [80.1, 81.5] | 81.7 [80.4, 82.9] |
+| Seahorse | 73.0 [71.4, 74.7] | 77.5 [76.9, 78.1] | 79.1 [78.5, 79.7] | 79.9 [79.3, 80.6] |
+| Seahorse + DER++ | 76.8 [76.1, 77.4] | 79.5 [78.4, 80.6] | 80.8 [80.1, 81.5] | 81.7 [80.4, 82.9] |
 ![Memory size sweep](figures/buffer_sweep.png)
 
 ![Forgetting curve of the first task](figures/forgetting_curves.png)
@@ -205,11 +205,111 @@ The noise above is synthetic. CIFAR-10N (Wei et al., 2022) re-labelled the CIFAR
 
 The pattern matches the MNIST study: the gain over DER++ appears as the share of wrong labels grows and disappears on the original labels. It is smaller than with synthetic noise. Single-pass training of a CNN on CIFAR-10 varies a lot from seed to seed, which is why 10 seeds were needed: with the first 5 seeds the gaps were 4.6 to 4.9 points but not significant (p = 0.07 to 0.09); the 5 added seeds brought them to 3.7 points with p = 0.048 and 0.012. Seahorse + DER++ also varies less across seeds than DER++ with 9% and 17% wrong labels, though not on the worst set. Reproduce with `make cifar10n` (about 3 hours on 4 CPU cores).
 
+### 6. Why it helps: what the memory forgets
+
+Every stored image carries a flag saying whether its label is wrong, used only for this analysis. Each time a memory is full and an image must go, we record why it went and whether it was mislabelled. Seahorse forgets an image in one of two ways: after three failed recalls in a row, or, when no image is failing, by removing the most consolidated image of the largest class.
+
+| Stream | Method | Stream noise | Mislabelled in final memory | Share of forgetting triggered by failed recall | Mislabelled among those |
+|---|---|---:|---:|---:|---:|
+| MNIST, 10% flips | DER++ | 9.9% | 9.8% |  |  |
+| MNIST, 10% flips | ER (reservoir) | 9.9% | 9.2% |  |  |
+| MNIST, 10% flips | ER (balanced) | 9.9% | 9.0% |  |  |
+| MNIST, 10% flips | Seahorse | 9.9% | 1.5% | 13% | 92% |
+| MNIST, 10% flips | Seahorse + DER++ | 9.9% | 1.4% | 13% | 95% |
+| MNIST, 30% flips | DER++ | 29.9% | 29.8% |  |  |
+| MNIST, 30% flips | ER (reservoir) | 29.9% | 28.4% |  |  |
+| MNIST, 30% flips | ER (balanced) | 29.9% | 30.3% |  |  |
+| MNIST, 30% flips | Seahorse | 29.9% | 8.2% | 33% | 96% |
+| MNIST, 30% flips | Seahorse + DER++ | 29.9% | 9.1% | 35% | 97% |
+| CIFAR-10N, one annotator | DER++ | 17.2% | 16.1% |  |  |
+| CIFAR-10N, one annotator | Seahorse + DER++ | 17.2% | 12.8% | 39% | 32% |
+| CIFAR-10N, worst labels | DER++ | 39.9% | 40.0% |  |  |
+| CIFAR-10N, worst labels | Seahorse + DER++ | 39.9% | 31.0% | 48% | 59% |
+
+![What the memory forgets](figures/forgetting.png)
+
+On MNIST the failed-recall rule is very precise: 92 to 97% of the images it removes are mislabelled, so the memory ends with 8 to 9% wrong labels at 30% noise, against about 30% for DER++ and reservoir replay. On CIFAR-10N the rule is much less precise (32% and 59% of its removals are mislabelled, against 17% and 40% in the stream), yet the final memory is still cleaner than DER++'s (12.8% against 16.1%, and 31.0% against 40.0%). Only a third to a half of all forgetting goes through the failed-recall rule; the rest removes consolidated images, which are mislabelled at roughly the memory's own, already lower, rate (about 5% on MNIST at 30% noise, 13% and 36% on the two CIFAR-10N sets). A plausible reading is that a CNN fits a believable human mistake more easily than a random flip, so such an image fails recall less often. Reproduce with `python scripts/forgetting_analysis.py`.
+
+### 7. Ablations on CIFAR-10N, and what Seahorse costs
+
+Each row switches off or swaps one mechanism of Seahorse + DER++, with everything else fixed, over seeds 0 to 4. Differences are paired against the full model.
+
+| Variant | One annotator (17% wrong) | Worst labels (40% wrong) |
+|---|---:|---:|
+| Full model (Seahorse + DER++) | 41.7 [39.3, 44.1] | 36.2 [34.2, 38.3] |
+| without scheduled replay | 40.4 [37.9, 42.9], -1.3 (p=0.332) | 34.6 [30.0, 39.1], -1.7 (p=0.427) |
+| without reinforcement | 38.0 [35.9, 40.1], -3.7 (p=0.032) | 29.9 [24.7, 35.1], -6.4 (p=0.025) |
+| without controlled forgetting | 37.0 [34.0, 40.0], -4.7 (p=0.004) | 31.7 [28.8, 34.6], -4.6 (p=0.014) |
+| forget weakest traces only | 41.4 [40.2, 42.5], -0.3 (p=0.767) | 35.4 [31.8, 39.0], -0.9 (p=0.469) |
+| forget consolidated traces only | 31.3 [29.4, 33.3], -10.3 (p<0.001) | 25.6 [21.4, 29.8], -10.6 (p<0.001) |
+| DER++ (no Seahorse memory) | 36.7 [29.0, 44.5], -4.9 (p=0.091) | 31.7 [26.8, 36.6], -4.6 (p=0.070) |
+
+Strengthening recalled memories and forgetting failing ones both matter on real human noise: removing either costs 4 to 6 points. The replay schedule does not (1 to 2 points, not significant), which matches the MNIST result. Forgetting only the weakest traces does about as well as the full rule here, unlike on clean MNIST, where it hurt. Forgetting only the most consolidated traces is the worst choice by 10 points, presumably because, as on MNIST, it throws away the images the network has learned best and keeps the mislabelled ones.
+
+| Benchmark | DER++ time per run | Seahorse + DER++ time per run | Extra time | ER | Seahorse |
+|---|---:|---:|---:|---:|---:|
+| Split MNIST (MLP) | 5.6 s | 6.4 s | +16% | 4.0 s | 4.6 s |
+| CIFAR-10N (CNN) | 344.7 s | 345.6 s | +0% | 236.0 s | 245.4 s |
+
+Extra memory: 24 bytes per stored image (stability, last review, review count), 0.8% of an MNIST image and 0.20% of a CIFAR image as stored (float32). No extra forward or backward passes: the recall test reuses the replay forward pass.
+
+### 8. Sensitivity to Seahorse's own settings
+
+Seahorse + DER++ on split MNIST, 5 seeds, changing one setting at a time around the tuned values.
+
+| Setting | Value | Clean split MNIST | 30% label noise |
+|---|---:|---:|---:|
+| grow | 1.25 | 90.9 [89.9, 91.9] | 89.0 [87.0, 90.9] |
+| grow | 1.5 | 91.3 [90.3, 92.2] | 89.1 [87.1, 91.0] |
+| grow | 2.0 (tuned) | 90.9 [89.8, 91.9] | 89.6 [87.5, 91.6] |
+| grow | 3.0 | 90.9 [90.1, 91.6] | 89.6 [88.7, 90.6] |
+| grow | 4.0 | 91.2 [90.0, 92.4] | 89.3 [88.6, 90.1] |
+| eps | 0.1 | 90.9 [90.3, 91.6] | 86.7 [84.9, 88.6] |
+| eps | 0.3 | 90.5 [89.6, 91.4] | 87.1 [85.9, 88.4] |
+| eps | 1.0 (tuned) | 90.9 [89.8, 91.9] | 89.6 [87.5, 91.6] |
+| eps | 3.0 | 90.8 [89.5, 92.0] | 89.4 [88.7, 90.1] |
+| fail_streak | 1 | 90.9 [90.4, 91.4] | 87.1 [83.7, 90.5] |
+| fail_streak | 2 | 91.2 [90.4, 92.0] | 89.0 [87.9, 90.0] |
+| fail_streak | 3 (tuned) | 90.9 [89.8, 91.9] | 89.6 [87.5, 91.6] |
+| fail_streak | 4 | 90.8 [90.1, 91.5] | 89.1 [87.9, 90.3] |
+| fail_streak | 5 | 90.8 [90.1, 91.5] | 89.1 [87.9, 90.3] |
+| lapse | 0.25 | 90.8 [90.4, 91.2] | 88.9 [88.0, 89.8] |
+| lapse | 0.5 (tuned) | 90.9 [89.8, 91.9] | 89.6 [87.5, 91.6] |
+| lapse | 0.75 | 90.6 [89.0, 92.1] | 88.8 [87.3, 90.3] |
+| buffer | 200 | 87.4 [86.4, 88.4] | 79.9 [75.8, 84.0] |
+| buffer | 500 (tuned) | 90.9 [89.8, 91.9] | 89.6 [87.5, 91.6] |
+| buffer | 1000 | 91.9 [91.0, 92.8] | 91.4 [90.4, 92.4] |
+
+![Sensitivity to settings](figures/sensitivity.png)
+
+On clean data no setting matters by more than a point, except the memory size. Under 30% noise the results stay within about a point of the tuned value for growth from 1.25 to 4, for a stability cut from 0.25 to 0.75 and for forgetting after 2 to 5 failed recalls. Two settings matter: forgetting after a single failed recall costs 2.5 points, presumably because it also throws away correct but hard images, and a sharp replay schedule (a floor of 0.1 or 0.3) costs about 3 points.
+
+This sweep found a bug, now fixed. A trace's stability never drops below 1, but the failing threshold, the starting stability times the cut to the power of the number of failures, could. With a small memory (200 images) or a long failure count (4 or 5), the threshold fell below 1 and the forgetting rule silently switched off: accuracy under 30% noise dropped to 53 to 60%. The threshold is now capped at 1, which changes nothing for the settings used in every other result here (the threshold there is 1.95 on MNIST and 3.9 on CIFAR). The memory-size sweep in section 4 was rerun with the fix; only the Seahorse rows at 200 images changed, by 0.8 points or less.
+
+### 9. Harder streams: confusable classes and classes that come back
+
+Two kinds of stream closer to practice, 5 seeds each, settings unchanged.
+
+- **Class-dependent noise.** Wrong labels go to a similar class rather than a random one: on Fashion-MNIST, T-shirt and shirt, pullover and coat, sneaker and ankle boot are swapped; on MNIST, 2 becomes 7, 7 becomes 1, 3 becomes 8, and 5 and 6 swap. Tasks are formed by the given label, as on CIFAR-10N.
+- **Recurring classes.** 20 tasks of two classes, drawn on a fixed schedule so that every class comes back several times, scored on the full test set.
+
+| Stream | Fine-tuning | ER (reservoir) | ER (balanced) | DER++ | Seahorse | Seahorse + DER++ | Seahorse+DER++ minus DER++ |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Fashion, similar classes confused (30%) | 19.9 | 64.4 | 64.2 | 68.1 | 68.6 | 68.5 | +0.4 (p=0.936) |
+| Fashion, similar classes confused (45%) | 19.9 | 60.5 | 61.8 | 62.6 | 63.5 | 61.0 | -1.6 (p=0.530) |
+| MNIST, similar digits confused (30%) | 19.5 | 72.7 | 71.7 | 73.9 | 74.5 | 79.8 | +5.9 (p<0.001) |
+| MNIST, 20 tasks, classes recur (clean) | 23.9 | 90.6 | 89.8 | 92.0 | 90.7 | 92.2 | +0.2 (p=0.630) |
+| MNIST, 20 tasks, classes recur (30% noise) | 15.2 | 72.2 | 73.4 | 77.8 | 83.2 | 89.1 | +11.3 (p<0.001) |
+| Fashion, 20 tasks, classes recur (clean) | 23.4 | 76.4 | 77.5 | 78.7 | 77.3 | 78.2 | -0.4 (p=0.749) |
+| Fashion, 20 tasks, classes recur (30% noise) | 19.7 | 65.5 | 67.3 | 70.6 | 73.5 | 77.8 | +7.3 (p=0.018) |
+
+On streams where classes come back, the gain under noise is larger than on the standard split (11.3 points on MNIST, 7.3 on Fashion-MNIST), and on clean recurring streams Seahorse ties DER++ as before. Confusable-class noise is the hardest case. On MNIST the gain survives (5.9 points), but on Fashion-MNIST, where the confused pairs really do look alike, there is none: a shirt labelled as a T-shirt is easy for the network to fit, so it presumably rarely fails recall and the forgetting rule does not pick it out. This matches the smaller gain on CIFAR-10N and is the method's main limitation.
+
 ## Limitations and where it breaks
 
 - **No gain on clean data.** On every clean benchmark the hippocampal memory ties the matched baseline. Its value is robustness to a noisy stream, not higher accuracy in general.
 - **Small benchmarks.** MNIST-scale data, CIFAR-10 and small networks, chosen so that everything runs on a laptop CPU. On CIFAR-10N the gain over DER++ is significant on the worst label set with 10 seeds and borderline with one annotator's labels; whether it holds on CIFAR-100N or with a ResNet and several passes is being tested.
-- **Structured noise is harder.** On MNIST the noise is symmetric within each task. Real label noise is structured (similar classes confused more), and on CIFAR-10N the gain is smaller, plausibly because a plausible wrong label is easier for the network to fit and so fails recall less often.
+- **Structured noise is harder.** When wrong labels go to a similar-looking class, a mislabelled image is easy to fit and rarely fails recall. On Fashion-MNIST with confusable pairs swapped there is no gain over DER++ (section 9), and on CIFAR-10N the gain is smaller than with random flips; the forgetting rule picks out 32 to 59% mislabelled images there, against 92 to 97% on MNIST (section 6).
 - **Not compared with purpose-built noisy-stream methods** (SPR, CNLL), which use self-supervised training and are heavier. The claim is only against replay baselines at matched memory and compute.
 - **Online EWC was tuned on clean split MNIST** and becomes unstable on the noisy stream (9.4%). It does not change any conclusion, since EWC fails in the class-incremental setting anyway.
 - **The schedule was tuned to near-uniform.** Validation preferred a large uniform floor in the replay schedule, which explains why it hardly differs from uniform replay ([`figures/replay_share.png`](figures/replay_share.png)). Sharper schedules scored lower on validation.
@@ -219,13 +319,14 @@ The pattern matches the MNIST study: the gain over DER++ appears as the share of
 
 ```bash
 pip install -r requirements.txt   # or the exact versions in requirements-lock.txt
-make test       # 21 unit tests (one needs the CIFAR data), ~15 s
+make test       # 22 unit tests (one needs the CIFAR data), ~15 s
 make synthetic  # 1-minute end-to-end dry run on synthetic images, no download
 make data       # MNIST + Fashion-MNIST, ~41 MB, checksummed
 make tune       # settings picked on validation data (~4 min on 4 CPU cores)
 make run        # all experiments (~35 min on 4 CPU cores)
 make diagnose summary figures
 make cifar10n    # real human label noise on CIFAR-10N (~3 h on 4 cores, downloads CIFAR-10, 163 MB)
+make studies     # follow-up studies: forgetting analysis, CIFAR-10N ablations and cost, sensitivity, harder streams (~2 h)
 ```
 
 Set `SEAHORSE_DATA` to keep the data elsewhere and `SEAHORSE_WORKERS` to change the number of parallel runs. Raw per-run results (accuracy matrices, forgetting curves, memory contents) are in [`results/raw`](results/raw).

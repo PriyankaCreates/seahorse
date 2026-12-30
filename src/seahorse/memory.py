@@ -45,6 +45,7 @@ class EpisodicMemory:
         self.grow, self.lapse, self.eps = grow, lapse, eps
         self.min_reviews = min_reviews
         self.fail_streak = fail_streak
+        self.failing_threshold = max(1.0, self.s0 * lapse ** fail_streak)
         self.rng = np.random.default_rng(seed)
         self.x = torch.zeros((capacity, *x_shape))
         self.y = torch.zeros(capacity, dtype=torch.long)
@@ -125,7 +126,10 @@ class EpisodicMemory:
             # A trace that keeps failing recall (stability cut by `lapse` fail_streak times) cannot be
             # integrated, often because it is mislabelled: forget it first. Otherwise forget the
             # most consolidated trace, which the network no longer needs the store for.
-            failing = self.stability[cand] <= self.s0 * self.lapse ** self.fail_streak + 1e-9
+            # Stability never drops below 1, so the threshold is capped at 1: otherwise a small store
+            # (s0 = capacity / replay_batch) or a long fail_streak would put it out of reach and
+            # silently switch the rule off.
+            failing = self.stability[cand] <= self.failing_threshold + 1e-9
             if failing.any():
                 self._last_reason = "failing"
                 return int(cand[failing][np.argmin(s[failing])])

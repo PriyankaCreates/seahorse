@@ -1,6 +1,6 @@
 PY ?= python3
 
-.PHONY: install test data tune run diagnose summary figures paper synthetic cifar10n all
+.PHONY: install test data tune run diagnose summary figures paper synthetic cifar10n studies all
 
 install:
 	$(PY) -m pip install -r requirements.txt
@@ -35,6 +35,12 @@ cifar10n:          ## real human label noise: split CIFAR-10 on CIFAR-10N labels
 	$(PY) scripts/download_data.py --cifar
 	$(PY) scripts/run_cifar10n.py
 	$(PY) scripts/summarize_cifar10n.py
+
+studies:           ## follow-up studies (needs make cifar10n first; ~2 h on 4 cores)
+	$(PY) scripts/forgetting_analysis.py
+	$(PY) scripts/run_ablations_cost.py
+	$(PY) scripts/run_sensitivity.py
+	$(PY) scripts/run_harder_streams.py
 
 synthetic:         ## 1-minute end-to-end dry run on synthetic images, no download
 	$(PY) scripts/tune.py --quick
