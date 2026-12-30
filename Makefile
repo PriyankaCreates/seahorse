@@ -1,6 +1,6 @@
 PY ?= python3
 
-.PHONY: install test data tune run diagnose summary figures paper synthetic all
+.PHONY: install test data tune run diagnose summary figures paper synthetic cifar10n all
 
 install:
 	$(PY) -m pip install -r requirements.txt
@@ -30,6 +30,11 @@ figures:
 paper:             ## research note -> paper/research_note.pdf (needs pandoc + LibreOffice)
 	cd paper && pandoc research_note.md -o research_note.docx --resource-path=.:.. && \
 	soffice --headless --convert-to pdf research_note.docx >/dev/null
+
+cifar10n:          ## real human label noise: split CIFAR-10 on CIFAR-10N labels (~1.5 h on 4 cores)
+	$(PY) scripts/download_data.py --cifar
+	$(PY) scripts/run_cifar10n.py
+	$(PY) scripts/summarize_cifar10n.py
 
 synthetic:         ## 1-minute end-to-end dry run on synthetic images, no download
 	$(PY) scripts/tune.py --quick

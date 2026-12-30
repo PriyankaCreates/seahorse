@@ -138,6 +138,76 @@ def _shape(x, input_kind):
     return x.reshape(len(x), 784) if input_kind == "flat" else x.reshape(len(x), 28, 28)
 
 
+# ----------------------------------------------------------------------------- CIFAR-10N
+CIFAR_MEAN = (0.4914, 0.4822, 0.4465)
+CIFAR_STD = (0.2470, 0.2435, 0.2616)
+CIFAR10N_SETS = {"clean": "clean_label", "aggre": "aggre_label", "random1": "random_label1", "worse": "worse_label"}
+
+
+def _read_cifar_bin(paths):
+    raw = np.concatenate([np.fromfile(p, dtype=np.uint8).reshape(-1, 3073) for p in paths])
+    return raw[:, 1:].reshape(-1, 3, 32, 32), raw[:, 0].astype(np.int64)
+
+
+def load_cifar10(root: Path | None = None):
+    """CIFAR-10 from the official binary release (no pickle), normalised per channel."""
+    d = Path(root or DATA_DIR) / "cifar10" / "cifar-10-batches-bin"
+    tx, ty = _read_cifar_bin([d / f"data_batch_{i}.bin" for i in range(1, 6)])
+    vx, vy = _read_cifar_bin([d / "test_batch.bin"])
+    mean = np.array(CIFAR_MEAN, np.float32)[None, :, None, None]
+    std = np.array(CIFAR_STD, np.float32)[None, :, None, None]
+    norm = lambda x: torch.from_numpy((x.astype(np.float32) / 255.0 - mean) / std)  # noqa: E731
+    return norm(tx), torch.from_numpy(ty), norm(vx), torch.from_numpy(vy)
+
+
+def load_cifar10n_labels(root: Path | None = None) -> dict:
+    """Human annotations for the CIFAR-10 training set (Wei et al., 2022), from CIFAR-10_human.pt.
+
+    Loaded with ``weights_only=True`` and only the numpy types the file needs allowed, so the
+    file cannot run code.
+    """
+    from numpy._core.multiarray import _reconstruct
+    allowed = [(_reconstruct, "numpy.core.multiarray._reconstruct"), np.ndarray, np.dtype,
+               *[type(np.dtype(t)) for t in ("int64", "int32", "uint8")]]
+    with torch.serialization.safe_globals(allowed):
+        d = torch.load(Path(root or DATA_DIR) / "cifar10n" / "CIFAR-10_human.pt", weights_only=True)
+    return {k: np.asarray(v).astype(np.int64) for k, v in d.items()}
+
+
+_CIFAR_CACHE = {}
+
+
+def cifar10n_benchmark(label_set="aggre", validation=False, seed=0, root=None):
+    """Split CIFAR-10 (five two-class tasks, class-incremental) trained on CIFAR-10N human labels.
+
+    Each task holds the images whose *annotated* label is in its class pair, the way a labelled
+    dataset arrives; a mislabelled image can belong to another class altogether. Test labels are
+    CIFAR-10's own. ``label_set``: clean, aggre (9% wrong), random1 (17%) or worse (40%).
+    """
+    key = str(root)
+    if key not in _CIFAR_CACHE:
+        tx, ty, vx, vy = load_cifar10(root)
+        labels = load_cifar10n_labels(root)
+        if not np.array_equal(labels["clean_label"], ty.numpy()):
+            raise ValueError("CIFAR-10N labels are not aligned with the CIFAR-10 training set")
+        _CIFAR_CACHE[key] = (tx, ty, vx, vy, labels)
+    tx, ty, vx, vy, labels = _CIFAR_CACHE[key]
+    y = torch.from_numpy(labels[CIFAR10N_SETS[label_set]])
+    if validation:
+        g = torch.Generator().manual_seed(10_000 + seed)
+        idx = torch.randperm(len(y), generator=g)
+        n_val = len(y) // 10
+        vx, vy = tx[idx[:n_val]], ty[idx[:n_val]]  # clean labels for scoring
+        tx, y = tx[idx[n_val:]], y[idx[n_val:]]
+    tasks = []
+    for t in range(5):
+        cls = (2 * t, 2 * t + 1)
+        m = (y == cls[0]) | (y == cls[1])
+        mv = (vy == cls[0]) | (vy == cls[1])
+        tasks.append(Task(f"{cls[0]}/{cls[1]}", tx[m], y[m], vx[mv], vy[mv], cls))
+    return Benchmark(f"split-cifar10n-{label_set}", tasks, "class-il", "image")
+
+
 def make_benchmark(name: str, validation=False, seed=0, root=None) -> Benchmark:
     """Benchmarks by name: split-mnist, split-fashion, split-mnist-rows, split-mnist-noiseNN (NN% label noise),
     permuted-mnist, and the same names with a ``synthetic`` dataset for fast dry runs."""
@@ -152,6 +222,8 @@ def make_benchmark(name: str, validation=False, seed=0, root=None) -> Benchmark:
     if base.startswith("split-mnist-noise"):
         noise = int(base.removeprefix("split-mnist-noise")) / 100
         return split_benchmark(dataset or "mnist", label_noise=noise, validation=validation, seed=seed, root=root)
+    if base.startswith("split-cifar10n-"):
+        return cifar10n_benchmark(base.removeprefix("split-cifar10n-"), validation=validation, seed=seed, root=root)
     if base == "permuted-mnist":
         if dataset:
             return permuted_benchmark(dataset, n_tasks=4, n_train=2000, validation=validation, seed=seed, root=root)

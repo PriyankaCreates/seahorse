@@ -53,3 +53,14 @@ def test_metrics():
     assert np.isclose(backward_transfer(acc), ((0.5 - 0.9) + (0.7 - 0.95)) / 2)
     m, lo, hi = mean_ci([1.0, 2.0, 3.0])
     assert m == 2.0 and lo < 2.0 < hi
+
+
+def test_cifar10n_split_uses_annotated_labels_when_data_present():
+    import pytest
+    from seahorse.data import DATA_DIR
+    if not (DATA_DIR / "cifar10n" / "CIFAR-10_human.pt").exists() or not (DATA_DIR / "cifar10" / "cifar-10-batches-bin").exists():
+        pytest.skip("CIFAR-10 / CIFAR-10N not downloaded")
+    b = make_benchmark("split-cifar10n-worse")
+    assert b.tasks[0].train_x.shape[1:] == (3, 32, 32)
+    for t, task in enumerate(b.tasks):
+        assert set(task.train_y.unique().tolist()) <= {2 * t, 2 * t + 1}

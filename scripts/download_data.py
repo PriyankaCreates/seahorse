@@ -1,9 +1,12 @@
 """Download MNIST and Fashion-MNIST (original gzipped IDX files, ~41 MB) and verify SHA-256.
 
-    python scripts/download_data.py        # -> data/mnist/ and data/fashion/
+    python scripts/download_data.py            # -> data/mnist/ and data/fashion/
+    python scripts/download_data.py --cifar    # also CIFAR-10 (binary, 163 MB) and CIFAR-10N labels
 """
 import _common  # noqa: F401
+import argparse
 import hashlib
+import tarfile
 import time
 import urllib.request
 
@@ -25,27 +28,50 @@ SHA256 = {
 }
 
 
+CIFAR = {
+    # Krizhevsky's official binary release (no pickle inside)
+    "cifar10/cifar-10-binary.tar.gz": ("https://www.cs.toronto.edu/~kriz/cifar-10-binary.tar.gz",
+                                       "c4a38c50a1bc5f3a1c5537f2155ab9d68f9f25eb1ed8d9ddda3db29a59bca1dd"),
+    # CIFAR-10N human annotations (Wei et al., ICLR 2022), from the authors' repository
+    "cifar10n/CIFAR-10_human.pt": ("https://github.com/UCSC-REAL/cifar-10-100n/raw/main/data/CIFAR-10_human.pt",
+                                   "873e69c39cb9b5e97fb6bae2d60bb59b38a5cbc31d2b868f7903dcb2b9dd2310"),
+}
+
+
+def fetch(url, rel, sha):
+    out = DATA_DIR / rel
+    if out.exists() and hashlib.sha256(out.read_bytes()).hexdigest() == sha:
+        return out
+    out.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(url, timeout=120) as r:
+                data = r.read()
+            if hashlib.sha256(data).hexdigest() != sha:
+                raise IOError(f"checksum mismatch for {rel}")
+            out.write_bytes(data)
+            print("ok", rel)
+            return out
+        except Exception:
+            if attempt == 3:
+                raise
+            time.sleep(2 * (attempt + 1))
+
+
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cifar", action="store_true", help="also download CIFAR-10 and the CIFAR-10N labels")
+    a = ap.parse_args()
     for name, base in SOURCES.items():
         for fname in FILES.values():
             rel = f"{name}/{fname}"
-            out = DATA_DIR / rel
-            if out.exists() and hashlib.sha256(out.read_bytes()).hexdigest() == SHA256[rel]:
-                continue
-            out.parent.mkdir(parents=True, exist_ok=True)
-            for attempt in range(4):
-                try:
-                    with urllib.request.urlopen(f"{base}/{fname}", timeout=60) as r:
-                        data = r.read()
-                    if hashlib.sha256(data).hexdigest() != SHA256[rel]:
-                        raise IOError(f"checksum mismatch for {rel}")
-                    out.write_bytes(data)
-                    print("ok", rel)
-                    break
-                except Exception:
-                    if attempt == 3:
-                        raise
-                    time.sleep(2 * (attempt + 1))
+            fetch(f"{base}/{fname}", rel, SHA256[rel])
+    if a.cifar:
+        for rel, (url, sha) in CIFAR.items():
+            fetch(url, rel, sha)
+        if not (DATA_DIR / "cifar10" / "cifar-10-batches-bin").exists():
+            with tarfile.open(DATA_DIR / "cifar10" / "cifar-10-binary.tar.gz") as t:
+                t.extractall(DATA_DIR / "cifar10", filter="data")
 
 
 if __name__ == "__main__":

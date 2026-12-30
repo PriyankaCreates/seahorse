@@ -11,7 +11,8 @@ from .methods import build_learner
 from .models import make_model
 
 # Per-benchmark optimiser settings (fixed before any results were looked at).
-OPTIM = {"flat": dict(lr=0.05, optimizer="sgd"), "rows": dict(lr=1e-3, optimizer="adam")}
+OPTIM = {"flat": dict(lr=0.05, optimizer="sgd"), "rows": dict(lr=1e-3, optimizer="adam"),
+         "image": dict(lr=0.03, optimizer="sgd")}
 
 
 @torch.no_grad()

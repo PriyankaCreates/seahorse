@@ -29,5 +29,27 @@ class RowLSTM(nn.Module):
         return self.head(out[:, -1])
 
 
+class SmallCNN(nn.Module):
+    """Four 3x3 conv layers (32-32-64-64 channels) with two max-pools, then 256 hidden units.
+    About 0.6 M parameters: small enough for a single pass over CIFAR-10 on a CPU."""
+
+    def __init__(self, n_out=10):
+        super().__init__()
+
+        def block(i, o):
+            return [nn.Conv2d(i, o, 3, padding=1), nn.ReLU()]
+
+        self.features = nn.Sequential(*block(3, 32), *block(32, 32), nn.MaxPool2d(2),
+                                      *block(32, 64), *block(64, 64), nn.MaxPool2d(2))
+        self.head = nn.Sequential(nn.Flatten(), nn.Linear(64 * 8 * 8, 256), nn.ReLU(), nn.Linear(256, n_out))
+
+    def forward(self, x):
+        return self.head(self.features(x))
+
+
 def make_model(input_kind: str, n_classes: int = 10) -> nn.Module:
-    return MLP(n_out=n_classes) if input_kind == "flat" else RowLSTM(n_out=n_classes)
+    if input_kind == "flat":
+        return MLP(n_out=n_classes)
+    if input_kind == "image":
+        return SmallCNN(n_out=n_classes)
+    return RowLSTM(n_out=n_classes)
