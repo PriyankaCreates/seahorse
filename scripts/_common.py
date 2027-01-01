@@ -64,6 +64,13 @@ def run_resumable(jobs, folder: Path, desc="", keep_curve=True):
         extra = "".join(f"_{k}{v}" for k, v in sorted(j[3].items()) if k not in ("hippo_params",))
         return f"{j[0]}_{j[1]}_s{j[2]}{extra}.json.gz".replace(":", "-")
 
+    # The committed results keep every run of a study in one file next to the (uncommitted)
+    # per-run folder, so tables and figures can be rebuilt from a fresh clone without training.
+    bundle_path = folder.parent / f"{folder.name}.json.gz"
+    bundle = load_json_gz(bundle_path) if bundle_path.exists() else {}
+    for j in jobs:
+        if not (folder / name(j)).exists() and name(j) in bundle:
+            save_json_gz(bundle[name(j)], folder / name(j))
     todo = [j for j in jobs if not (folder / name(j)).exists()]
     print(f"[{desc}] {len(jobs) - len(todo)} of {len(jobs)} runs already done", flush=True)
     with ProcessPoolExecutor(max_workers=WORKERS) as ex:
@@ -74,4 +81,6 @@ def run_resumable(jobs, folder: Path, desc="", keep_curve=True):
                 r["curve"] = []
             save_json_gz(r, folder / name(futs[f]))
             print(f"[{desc} {i}/{len(todo)}] {r['benchmark']:<24} {r['method']:<28} seed {r['seed']}  {r['seconds']:.0f}s", flush=True)
-    return [load_json_gz(folder / name(j)) for j in jobs]
+    runs = [load_json_gz(folder / name(j)) for j in jobs]
+    save_json_gz({name(j): r for j, r in zip(jobs, runs)}, bundle_path)
+    return runs

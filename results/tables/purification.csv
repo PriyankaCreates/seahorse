@@ -1,0 +1,17 @@
+benchmark,method,acc_mean,acc_lo,acc_hi,memory_mislabelled
+split-mnist-noise30,der++,0.77276,0.74408,0.80145,0.29800
+split-mnist-noise30,spr-lite++,0.78998,0.76485,0.81511,0.09840
+split-mnist-noise30,cnll-lite++,0.82216,0.80532,0.83900,0.06080
+split-mnist-noise30,hippo++,0.89565,0.87520,0.91609,0.09120
+split-fashion-asym30,der++,0.68058,0.66198,0.69918,0.16840
+split-fashion-asym30,spr-lite++,0.65820,0.60736,0.70904,0.09680
+split-fashion-asym30,cnll-lite++,0.65466,0.62513,0.68419,0.08760
+split-fashion-asym30,hippo++,0.68494,0.53882,0.83106,0.14280
+split-cifar10n-random1,der++,0.36742,0.29029,0.44455,0.16067
+split-cifar10n-random1,spr-lite++,0.40664,0.37743,0.43585,0.09280
+split-cifar10n-random1,cnll-lite++,0.39504,0.36758,0.42250,0.07160
+split-cifar10n-random1,hippo++,0.41684,0.39297,0.44071,0.12767
+split-cifar10n-worse,der++,0.31686,0.26751,0.36621,0.40033
+split-cifar10n-worse,spr-lite++,0.32646,0.30708,0.34584,0.29920
+split-cifar10n-worse,cnll-lite++,0.34108,0.29898,0.38318,0.24340
+split-cifar10n-worse,hippo++,0.36248,0.34231,0.38265,0.30967

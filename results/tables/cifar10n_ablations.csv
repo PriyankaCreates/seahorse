@@ -1,0 +1,15 @@
+method,label_set,acc_mean,acc_lo,acc_hi,diff_vs_full,p_vs_full
+hippo++,random1,0.41684,0.39297,0.44071,0.00000,
+hippo++,worse,0.36248,0.34231,0.38265,0.00000,
+hippo++-no-schedule,random1,0.40396,0.37877,0.42915,-0.01288,0.33164
+hippo++-no-schedule,worse,0.34570,0.30017,0.39123,-0.01678,0.42690
+hippo++-no-reinforcement,random1,0.38000,0.35902,0.40098,-0.03684,0.03244
+hippo++-no-reinforcement,worse,0.29894,0.24694,0.35094,-0.06354,0.02532
+hippo++-no-forgetting-rule,random1,0.37002,0.33974,0.40030,-0.04682,0.00355
+hippo++-no-forgetting-rule,worse,0.31678,0.28784,0.34572,-0.04570,0.01431
+hippo++-forget-weak,random1,0.41384,0.40235,0.42533,-0.00300,0.76673
+hippo++-forget-weak,worse,0.35396,0.31826,0.38966,-0.00852,0.46858
+hippo++-forget-consolidated,random1,0.31338,0.29353,0.33323,-0.10346,0.00014
+hippo++-forget-consolidated,worse,0.25600,0.21364,0.29836,-0.10648,0.00049
+der++,random1,0.36742,0.29029,0.44455,-0.04942,0.09090
+der++,worse,0.31686,0.26751,0.36621,-0.04562,0.06953

@@ -72,6 +72,18 @@ def test_hybrid_forgets_failing_trace_first_then_consolidated():
     assert mem._victim() == 1
 
 
+def test_failing_rule_still_fires_when_its_threshold_is_below_the_stability_floor():
+    # s0 = 4, lapse^4 = 1/16: the raw threshold 0.25 is below the floor of 1 and was never reached.
+    mem = EpisodicMemory(4, (4,), policy="balanced", evict="hybrid", reinforce=True, s0=4, lapse=0.5,
+                         fail_streak=4, seed=0)
+    mem.add(torch.randn(4, 4), torch.zeros(4, dtype=torch.long), task=0, step=0)
+    for _ in range(6):
+        mem.update(np.array([2]), np.array([False]), step=1)
+    assert mem.stability[2] == 1.0
+    mem.stability[[0, 1, 3]] = [4, 64, 16]
+    assert mem._victim() == 2
+
+
 def test_weak_and_consolidated_rules():
     for rule, expect in [("weak", 2), ("consolidated", 1)]:
         mem = EpisodicMemory(4, (4,), policy="balanced", evict=rule, seed=0)
