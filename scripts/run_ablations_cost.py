@@ -33,8 +33,8 @@ def main():
             for ls in SETS for s in SEEDS for m in VARIANTS]
     runs = run_resumable(jobs, RESULTS / "raw" / "cifar10n_ablation_runs", "ablations", keep_curve=False)
     base = {}
-    for p in (RESULTS / "raw" / "cifar10n_runs").glob("*.json.gz"):
-        r = load_json_gz(p)
+    cifar_runs = load_json_gz(RESULTS / "raw" / "cifar10n.json.gz")  # every CIFAR-10N run, committed
+    for r in cifar_runs:
         if r["method"] in ("hippo++", "der++"):
             base[(r["benchmark"], r["method"], r["seed"])] = average_accuracy(np.array(r["acc"], float))
     acc = {(r["benchmark"], r["method"], r["seed"]): average_accuracy(np.array(r["acc"], float)) for r in runs}
@@ -59,8 +59,7 @@ def main():
 
     # ---- cost
     secs = {}
-    for p in list((RESULTS / "raw" / "cifar10n_runs").glob("*.json.gz")):
-        r = load_json_gz(p)
+    for r in cifar_runs:
         secs.setdefault(("CIFAR-10N (CNN)", r["method"]), []).append(r["seconds"])
     for b in ["split-mnist", "split-mnist-noise30"]:
         for r in load_json_gz(RESULTS / "raw" / f"main_{b}.json.gz"):

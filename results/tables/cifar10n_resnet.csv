@@ -1,0 +1,7 @@
+label_set,method,acc_mean,acc_lo,acc_hi
+clean,hippo++,0.42716,0.40329,0.45103
+clean,der++,0.47246,0.45294,0.49198
+random1,hippo++,0.32658,0.27062,0.38254
+random1,der++,0.34536,0.30787,0.38285
+worse,hippo++,0.26626,0.20573,0.32679
+worse,der++,0.27812,0.26854,0.28770

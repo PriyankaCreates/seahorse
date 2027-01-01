@@ -106,6 +106,13 @@ def main():
     tuning = json.loads((RESULTS / "tuning.json").read_text())
     js = jobs(tuning)
     name = lambda j: f"{j[0]}_{j[1]}_s{j[2]}.json.gz"  # noqa: E731
+    # Restore per-run files from the committed bundle, so a fresh clone does not retrain.
+    bundle = RESULTS / "raw" / "forgetting.json.gz"
+    if bundle.exists():
+        for r in load_json_gz(bundle):
+            f = raw / f"{r['benchmark']}_{r['method']}_s{r['seed']}.json.gz"
+            if not f.exists():
+                save_json_gz(r, f)
     if not a.summarise_only:
         todo = [j for j in js if not (raw / name(j)).exists()]
         print(f"{len(js) - len(todo)} of {len(js)} runs already done", flush=True)

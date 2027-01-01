@@ -30,6 +30,13 @@ def main():
     parts = RESULTS / "raw" / "cifar10n_runs"
     parts.mkdir(parents=True, exist_ok=True)
     name = lambda j: f"{j[0]}_{j[1]}_s{j[2]}.json.gz"  # noqa: E731
+    # Restore per-run files from the committed bundle, so a fresh clone does not retrain.
+    bundle = RESULTS / "raw" / "cifar10n.json.gz"
+    if bundle.exists():
+        for r in load_json_gz(bundle):
+            f = parts / f"{r['benchmark']}_{r['method']}_s{r['seed']}.json.gz"
+            if not f.exists():
+                save_json_gz(r, f)
     todo = [j for j in jobs if not (parts / name(j)).exists()]
     print(f"{len(jobs) - len(todo)} of {len(jobs)} runs already done", flush=True)
     with ProcessPoolExecutor(max_workers=WORKERS) as ex:

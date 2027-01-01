@@ -64,7 +64,7 @@ def fetch(url, rel, sha):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cifar", action="store_true", help="also download CIFAR-10 and the CIFAR-10N labels")
+    ap.add_argument("--cifar", action="store_true", help="also download CIFAR-10/100 and the CIFAR-10N/100N labels")
     a = ap.parse_args()
     for name, base in SOURCES.items():
         for fname in FILES.values():
